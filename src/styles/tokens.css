@@ -1,0 +1,88 @@
+/* ============================================================================
+   Noesis Systems — Design tokens
+   ----------------------------------------------------------------------------
+   SOURCE DE VÉRITÉ VISUELLE. Aucune valeur hexadécimale ne doit apparaître
+   ailleurs dans le code applicatif : toujours passer par ces tokens.
+
+   Règle d'or : L'ACCENT PONCTUE, IL N'HABILLE PAS.
+   `brand` est réservé à — état actif de la nav, CTA primaire, badge
+   « Programmée », focus ring, barre de complétude. Rien d'autre.
+
+   Nommage : notre accent de marque s'appelle `brand`, PAS `accent`.
+   shadcn/ui réserve déjà `--accent` à ses surfaces de survol ; écraser ce nom
+   casserait les états hover de toutes les primitives.
+   ========================================================================== */
+
+@theme {
+  /* --- Surfaces ---------------------------------------------------------- */
+  --color-bg-base: #0a0a0b; /* fond anthracite profond */
+  --color-surface-1: #141416; /* surfaces surélevées */
+  --color-surface-2: #1a1a1d; /* cartes, panneaux */
+  --color-surface-3: #242428; /* survol de ligne, champ rempli */
+
+  /* --- Bordures ---------------------------------------------------------- */
+  --color-border-subtle: rgba(255, 255, 255, 0.06);
+  --color-border-strong: rgba(255, 255, 255, 0.1);
+
+  /* --- Texte ------------------------------------------------------------- */
+  --color-text-primary: #f4f4f5; /* blanc cassé */
+  --color-text-secondary: #a1a1aa; /* gris lisible */
+  --color-text-muted: #71717a;
+
+  /* --- Accent de marque — UN SEUL ---------------------------------------- */
+  --color-brand: #2dd4bf; /* teal électrique */
+  --color-brand-hover: #5eead4;
+  --color-brand-muted: rgba(45, 212, 191, 0.12);
+  --color-brand-ring: rgba(45, 212, 191, 0.4);
+  --color-brand-fg: #0a0a0b; /* texte SUR fond brand */
+
+  /* --- Sémantique de statut (désaturée, jamais criarde) ------------------ */
+  --color-status-pending: #fbbf24; /* à valider */
+  --color-status-scheduled: #2dd4bf; /* programmée — reprend l'accent */
+  --color-status-published: #71717a; /* publiée — archive, volontairement éteint */
+  --color-status-revision: #a78bfa; /* en révision */
+  --color-danger: #f87171; /* refuser, destructif */
+  --color-danger-muted: rgba(248, 113, 113, 0.12);
+
+  /* --- Réseaux — usage STRICTEMENT iconographique ------------------------ */
+  --color-network-linkedin: #0a66c2;
+  --color-network-youtube: #ff0000;
+  --color-network-instagram: #e1306c;
+  --color-network-facebook: #1877f2;
+  --color-network-x: #e7e9ea;
+  --color-network-tiktok: #25f4ee;
+
+  /* --- Ombres ------------------------------------------------------------
+     Discrètes : en dark mode l'élévation se lit par la surface, pas l'ombre. */
+  --shadow-elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-elev-2: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-elev-3: 0 16px 48px rgba(0, 0, 0, 0.55);
+
+  /* --- Typographie -------------------------------------------------------
+     Échelle serrée : produit dense de supervision, pas une surface éditoriale. */
+  --text-xs: 0.75rem; /* 12 */
+  --text-xs--line-height: 1rem; /* 16 */
+  --text-sm: 0.8125rem; /* 13 */
+  --text-sm--line-height: 1.25rem; /* 20 */
+  --text-base: 0.875rem; /* 14 — corps par défaut du produit */
+  --text-base--line-height: 1.375rem; /* 22 */
+  --text-lg: 1rem; /* 16 */
+  --text-lg--line-height: 1.5rem; /* 24 */
+  --text-xl: 1.25rem; /* 20 */
+  --text-xl--line-height: 1.75rem; /* 28 */
+  --text-xl--letter-spacing: -0.01em;
+  --text-2xl: 1.5rem; /* 24 */
+  --text-2xl--line-height: 2rem; /* 32 */
+  --text-2xl--letter-spacing: -0.01em;
+  --text-3xl: 1.875rem; /* 30 */
+  --text-3xl--line-height: 2.375rem; /* 38 */
+  --text-3xl--letter-spacing: -0.02em;
+
+  /* --- Mouvement ---------------------------------------------------------
+     La fluidité premium, c'est de la lenteur contrôlée — jamais du mouvement
+     partout. Toute animation doit respecter `prefers-reduced-motion`. */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 220ms;
+  --duration-slow: 380ms;
+}
