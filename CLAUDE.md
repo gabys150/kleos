@@ -136,6 +136,9 @@ Navigation clavier complète, `:focus-visible` global défini dans `globals.css`
 | 2026-07-21 | `exactOptionalPropertyTypes` **retiré** : il casse `dropdown-menu`, `slider` et `sonner` (code Radix/shadcn tiers, pas le nôtre) et imposerait de patcher chaque composant ajouté. Les autres flags stricts sont conservés, dont `noUncheckedIndexedAccess`. |
 | 2026-07-21 | `next-themes` installé uniquement parce que `ui/sonner.tsx` en dépend. Pas de bascule de thème : `<Toaster theme="dark">` est forcé au point d'usage, le fichier shadcn reste intact. |
 | 2026-07-21 | Le registre shadcn `radix-nova` ne fournit pas de composant `form` : React Hook Form est câblé directement, les champs sur mesure vivent dans `components/knowledge-base/fields/`. |
+| 2026-07-21 | **`CommandDialog` de ce registre ne fournit pas le contexte cmdk** : il rend ses enfants directement dans le `DialogContent`. Il faut les envelopper soi-même dans `<Command>`, sinon `CommandInput` plante à l'ouverture (`Cannot read properties of undefined (reading 'subscribe')`). Le build ne l'attrape pas — seul le fait de piloter l'app le révèle. |
+| 2026-07-21 | `devIndicators: false` dans `next.config.ts` : le badge de développement se superpose au bas de la Sidebar et faussait les revues de DA. Sans effet en production. |
+| 2026-07-21 | Icônes : vérifier la lisibilité **à 16px**. `Library` se réduisait à quatre bâtons illisibles, remplacée par `BookOpen`. |
 
 ### Questions ouvertes
 
