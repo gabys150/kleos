@@ -44,12 +44,23 @@
   --color-danger: #f87171; /* refuser, destructif */
   --color-danger-muted: rgba(248, 113, 113, 0.12);
 
-  /* --- Réseaux — usage STRICTEMENT iconographique ------------------------ */
-  --color-network-linkedin: #0a66c2;
-  --color-network-youtube: #ff0000;
+  /* --- Réseaux — usage STRICTEMENT iconographique ------------------------
+     Teintes ajustées pour être séparables AU PREMIER COUP D'ŒIL dans une
+     liste dense, pas seulement correctes isolément : aux valeurs de marque
+     officielles, LinkedIn (#0A66C2) et Facebook (#1877F2) sont deux bleus
+     voisins que l'œil confond sur une pastille de 16px. On les écarte donc
+     en clarté — LinkedIn vire au marine soutenu, Facebook au bleu vif.
+     Puisque les logos officiels sont déjà remplacés par des monogrammes
+     (Lucide n'en fournit aucun), cet écart reste cohérent avec le parti pris. */
+  --color-network-linkedin: #0a4f96; /* marine soutenu */
+  --color-network-facebook: #3b8aef; /* bleu vif */
   --color-network-instagram: #e1306c;
-  --color-network-facebook: #1877f2;
-  --color-network-x: #e7e9ea;
+  /* X post-rebrand : noir, et non l'ancien bleu Twitter. Sur nos surfaces
+     sombres une pastille noire disparaîtrait — d'où le liseré, réservé à ce
+     seul réseau, qui la détache sans l'éclaircir. */
+  --color-network-x: #17171a;
+  --color-network-x-border: rgba(255, 255, 255, 0.24);
+  --color-network-youtube: #ff0000;
   --color-network-tiktok: #25f4ee;
 
   /* --- Ombres ------------------------------------------------------------

@@ -21,12 +21,12 @@ export function Sidebar({ summary }: SidebarProps) {
   const pathname = usePathname();
 
   return (
-    <aside className="flex h-dvh w-[248px] shrink-0 flex-col border-r border-border-subtle bg-surface-1">
+    <aside className="flex h-dvh w-[216px] shrink-0 flex-col border-r border-border-subtle bg-surface-1">
       <Brand />
 
       <nav
         aria-label="Navigation principale"
-        className="flex flex-1 flex-col gap-1 px-3 py-2"
+        className="flex flex-1 flex-col gap-1 px-2.5 py-2"
       >
         {PRIMARY_NAV.map((item) => (
           <NavLink
@@ -93,7 +93,7 @@ function NavLink({ item, active, count }: NavLinkProps) {
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group relative flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-[--duration-fast]",
+        "group relative flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition-colors duration-[--duration-fast]",
         active
           ? "text-text-primary"
           : "text-text-secondary hover:bg-surface-3 hover:text-text-primary",
