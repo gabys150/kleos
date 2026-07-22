@@ -14,6 +14,89 @@ présente, trancher dans le sens qui protège le client.
 Le portail est une surface de **supervision, validation et paramétrage** —
 **jamais de production de contenu**.
 
+## Reprise de session — handoff
+
+*Bloc d'amorçage pour une nouvelle session. Le détail est dans les sections
+plus bas ; ceci en est la carte.*
+
+### État réel du projet
+
+**Six phases livrées, interface complète, vérifiée à l'écran sur données en
+mémoire.** Les 12 routes répondent. `typecheck`, `lint` et `verify` sont verts
+au dernier commit.
+
+- **100 %** : coquille (Sidebar/Topbar/⌘K), flux de publications par statut +
+  détail par format, validation/révision, commentaire par publication,
+  calendrier mois/semaine, Base de Connaissance (8 modules + profession
+  réversible), Échanges, Profil, Paramètres, rôles d'équipe.
+- **Il reste le back-end** (rien n'est persisté au-delà du processus serveur) :
+  1. **Supabase + auth** — indissociables, et prérequis de tout le reste.
+     Dériver le SQL des schémas Zod existants (écrits pour ça), RLS par cabinet,
+     puis remplacer le *corps* des fonctions `lib/data/` — leurs signatures ne
+     bougent pas. `/login` est aujourd'hui statique, aucune session.
+  2. **Persistance des décisions** (valider/réviser notifient sans écrire).
+  3. **Metricool** — connexion réseaux et programmation réelle (affichage seul).
+  4. **Invitation d'équipe** (e-mail transactionnel ; permissions déjà en place).
+  5. **Garde-fous MVP** : tests sur `applyProfessionChange` (perte de données =
+     risque client), `error.tsx` par route, passe mobile.
+
+### Périmètre d'écriture & invariants
+
+- **Ne jamais modifier `components/ui/`** : code shadcn non modifié, réinstallable
+  et `shadcn diff`-able. Nos composants vivent ailleurs (`shared/`, etc.).
+- **Aucune valeur hexadécimale hors `styles/tokens.css`** — seule source visuelle.
+- **Aucun `import` de `lib/mock/` hors `lib/data/`** — sinon la bascule Supabase
+  cesse d'être triviale.
+- **Aucun type de domaine écrit à la main** : Zod dans `lib/schemas/`, `z.infer`
+  dans `lib/types/`.
+- **`lib/supabase/` lève volontairement** : ne pas « faire marcher » ces
+  placeholders, ils figent des points d'insertion.
+- **État serveur mutable → `globalThis`, jamais une variable de module** (voir
+  Pièges). Vaut pour tout nouveau domaine muté par une Server Action.
+- Ne pas rediscuter la **stack verrouillée** ni réécrire l'historique git déjà
+  poussé.
+
+### Pièges techniques rencontrés (et contournés)
+
+1. **Server Actions ≠ Server Components : deux graphes de modules.** Une
+   variable de module écrite par une action n'est jamais relue par la page —
+   l'écriture réussit, répond 200, et `typecheck`/`lint`/`verify` n'y voient
+   rien. Chaque enregistrement était un no-op silencieux. → état sur
+   `globalThis`. Diagnostic : instrumenter l'identité du module des deux côtés.
+2. **Fichiers dupliqués `« * 2.ts »` dans `.next/types/`.** Apparaissent quand
+   le serveur est tué/relancé en cours d'écriture, cassent `typecheck` avec des
+   `Duplicate identifier` sans rapport avec le code. → exclus dans `tsconfig.json`
+   (correctif sans I/O, sûr pour un serveur qui tourne) ; `pnpm clean` en secours.
+3. **`pnpm build` casse l'aperçu en direct** (partage de `.next/`). → toujours
+   `pnpm verify` tant que `pnpm dev` tourne.
+4. **Serveurs `next dev` orphelins** → 500 trompeurs sur du code sain. `pkill -f
+   "next dev"` avant de tester, confirmer le port dans le log.
+5. **`FilterBar` lit `useSearchParams`** → doit être monté sous `<Suspense>`.
+6. **`zodResolver` exige un type d'objet**, pas `ZodTypeAny` : voir
+   `getModuleSchema` dans `components/knowledge-base/module-fields.ts`.
+7. **Zod v4** : API top-niveau (`z.iso.datetime()`, `z.email()`), pas `z.string().datetime()`.
+
+### Vérification visuelle (obligatoire avant de clore une tranche)
+
+`typecheck`/`lint`/`verify` sont passés au vert sur des défauts purement
+visuels ET sur un enregistrement qui n'écrivait rien. **Piloter l'app est
+non négociable.** Capture sans dépendance : Chrome headless
+(`--headless --screenshot`) ; pilotage : DevTools Protocol via le WebSocket
+natif de Node (scripts dans le scratchpad de session).
+
+### Protocole de reprise
+
+1. `git status` (doit être propre) ; `pnpm install` si besoin.
+2. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu, ou Chrome headless.
+3. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
+4. **Prompt d'amorçage suggéré pour la prochaine étape :**
+   > « Câble Supabase + l'authentification. Dérive le schéma SQL des schémas
+   > Zod de `lib/schemas/`, ajoute une RLS par cabinet, puis remplace le corps
+   > des fonctions de `lib/data/` sans toucher à leurs signatures. Remplace les
+   > placeholders de `lib/supabase/`. Vérifie que les 12 routes répondent et que
+   > la persistance survit à un redémarrage. `typecheck`/`lint`/`verify` verts
+   > avant de conclure. »
+
 ## Commandes
 
 ```bash
