@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // Démarre le serveur de développement à l'ouverture du dossier, pour que
+      // l'aperçu ait toujours quelque chose à afficher. VS Code demande une
+      // autorisation la première fois (« Allow Automatic Tasks »).
+      "label": "dev: portail Noesis",
+      "type": "shell",
+      "command": "pnpm dev",
+      "isBackground": true,
+      "runOptions": { "runOn": "folderOpen" },
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "aperçu: ouvrir le portail",
+      "type": "shell",
+      "command": "open http://localhost:3000/publications",
+      "problemMatcher": []
+    }
+  ]
+}

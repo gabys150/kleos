@@ -15,6 +15,10 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      // Sortie de `pnpm verify` : du code généré, à ignorer au même titre que
+      // `.next/`. Sans cette ligne, ESLint lint le build et noie les vraies
+      // erreurs sous des milliers de faux positifs.
+      ".next-verify/**",
       "out/**",
       "build/**",
       "next-env.d.ts",

@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Build de vérification isolé (voir script `verify`)
+/.next-verify/

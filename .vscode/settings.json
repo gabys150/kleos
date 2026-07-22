@@ -1,0 +1,8 @@
+{
+  // Live Preview écoute par défaut sur le port 3000 — exactement celui de
+  // `pnpm dev`. On le déplace pour que son serveur statique n'entre jamais en
+  // concurrence avec le serveur Next.
+  "livePreview.portNumber": 5500,
+  "livePreview.openPreviewTarget": "Embedded Preview",
+  "livePreview.showServerStatusNotifications": false
+}
