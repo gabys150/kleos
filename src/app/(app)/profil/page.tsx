@@ -6,7 +6,7 @@ import { CollaborativeAccountsSection } from "@/components/settings/collaborativ
 import { SettingsSection } from "@/components/settings/settings-section";
 import { ProfessionSelector } from "@/components/knowledge-base/profession-selector";
 import { PageContainer, PageHeader } from "@/components/shared/page-header";
-import { getCurrentMember } from "@/lib/data/account";
+import { getActiveWorkspace, getCurrentMember } from "@/lib/data/account";
 import { listCollaborativeAccounts } from "@/lib/data/collaboration";
 import { getKnowledgeBase } from "@/lib/data/knowledge-base";
 import { planProfessionChange } from "@/lib/knowledge-base";
@@ -18,10 +18,11 @@ export const metadata: Metadata = { title: "Profil" };
 const PROFESSIONS: readonly Profession[] = ["cgp", "avocat", "autre"] as const;
 
 export default async function ProfilePage() {
-  const [knowledgeBase, member, collaborativeAccounts] = await Promise.all([
+  const [knowledgeBase, member, collaborativeAccounts, workspace] = await Promise.all([
     getKnowledgeBase(),
     getCurrentMember(),
     listCollaborativeAccounts(),
+    getActiveWorkspace(),
   ]);
 
   // L'impact de chaque changement possible est calculé côté serveur : la boîte
@@ -85,7 +86,7 @@ export default async function ProfilePage() {
 
         <SettingsSection
           title="Post collaboratif"
-          description="Les comptes partenaires avec lesquels vous pouvez copublier un contenu."
+          description={`Les comptes partenaires de l'espace « ${workspace.name} », avec lesquels vous pouvez copublier (Collab Instagram/Facebook). Chaque espace a ses propres partenaires.`}
         >
           <CollaborativeAccountsSection accounts={collaborativeAccounts} />
         </SettingsSection>

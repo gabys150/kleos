@@ -11,7 +11,7 @@ import { PublicationPreview } from "@/components/publications/publication-previe
 import { NetworkStack } from "@/components/shared/network-stack";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PageContainer } from "@/components/shared/page-header";
-import { listCollaborativeAccounts } from "@/lib/data/collaboration";
+import { listCollaborativeAccountsForWorkspace } from "@/lib/data/collaboration";
 import { getPublicationById } from "@/lib/data/publications";
 import { formatParisDayLabel, formatParisTime } from "@/lib/datetime";
 import { FORMAT_META, getPublicationExcerpt } from "@/lib/publications";
@@ -25,12 +25,16 @@ export default async function PublicationDetailPage({
   params: Promise<{ publicationId: string }>;
 }) {
   const { publicationId } = await params;
-  const [publication, collaborativeAccounts] = await Promise.all([
-    getPublicationById(publicationId),
-    listCollaborativeAccounts(),
-  ]);
+  const publication = await getPublicationById(publicationId);
 
   if (!publication) notFound();
+
+  // Partenaires de l'espace DE LA PUBLICATION (et non de l'espace actif) :
+  // robuste si l'on atteint le détail d'une autre vue. La collaboration est
+  // scopée par espace, comme les réseaux connectés.
+  const collaborativeAccounts = await listCollaborativeAccountsForWorkspace(
+    publication.workspaceId,
+  );
 
   // La diffusion s'édite tant que la publication n'est pas partie : à valider
   // ou programmée. Au-delà (publiée, en révision), elle est en lecture.

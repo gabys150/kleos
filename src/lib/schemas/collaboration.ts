@@ -16,6 +16,13 @@ export const collabNetworkSchema = z.enum(["instagram", "facebook"]);
 
 export const collaborativeAccountSchema = z.object({
   id: z.string().min(1),
+  /**
+   * Espace propriétaire : les partenaires sont PAR ESPACE, comme les réseaux
+   * connectés. Un post collaboratif se fait avec un compte du même espace —
+   * cohérent avec le fait que le Collab passe par les réseaux (IG/FB) de cet
+   * espace, eux-mêmes scopés.
+   */
+  workspaceId: z.string().min(1),
   /** Nom affiché du partenaire — « Cabinet Durand », « Ordre des CGP »… */
   name: z.string().min(1),
   /** Identifiant sur le réseau, avec son arobase éventuelle. */
