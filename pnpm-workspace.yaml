@@ -1,4 +1,6 @@
 allowBuilds:
+  # esbuild : moteur de tsx, utilisé par le script de seed (pnpm seed)
+  esbuild: true
   # sharp : optimisation d'images Next au build
   sharp: true
   # unrs-resolver : résolution de modules pour ESLint
