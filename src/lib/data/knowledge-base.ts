@@ -1,45 +1,56 @@
+import { getCurrentCabinetId } from "@/lib/data/account";
 import { applyProfessionChange } from "@/lib/knowledge-base";
 import { knowledgeBaseSchema } from "@/lib/schemas/knowledge-base";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/types.generated";
 import type {
   KnowledgeBase,
   KnowledgeBaseModuleKey,
   ModuleCompletion,
   Profession,
 } from "@/lib/types/knowledge-base";
-import { MOCK_KNOWLEDGE_BASE } from "@/lib/mock/knowledge-base";
 
 /**
- * Point de contact unique avec la Base de Connaissance. Mêmes règles que
- * `lib/data/publications.ts` : signatures prêtes pour Supabase, validation
- * Zod au chargement, aucun composant ne touche `lib/mock/`.
- *
- * Les écritures mutent un objet en mémoire du processus serveur : elles ne
- * survivent pas à un redémarrage. C'est assumé — le but est que la boucle
- * complète (saisie → validation → recalcul de la complétude) soit réellement
- * exerçable, pas de simuler une base. Quand Supabase arrivera, seules ces
- * fonctions changeront.
- *
- * L'état vit sur `globalThis`, et NON dans une variable de module.
- * L'App Router bundle les Server Actions et les Server Components dans deux
- * graphes de modules distincts : chacun reçoit sa propre copie du module, si
- * bien qu'une variable de module écrite par une action n'est jamais relue par
- * la page. L'écriture réussit, la lecture renvoie l'ancienne valeur, et rien
- * ne signale l'erreur. `globalThis` est partagé par le processus : c'est le
- * seul point commun aux deux graphes.
+ * Point de contact unique avec la Base de Connaissance. Persistée sur Supabase,
+ * **1 ligne par cabinet** (partagée, hors espace). Modules en JSONB, `profession`
+ * en colonne typée (discriminant) tenue cohérente avec le jsonb `compliance` par
+ * un CHECK. Validation Zod à la frontière.
  */
 
-const store = globalThis as typeof globalThis & {
-  __noesisKnowledgeBase?: KnowledgeBase;
-};
+type KnowledgeBaseRow = Database["public"]["Tables"]["knowledge_base"]["Row"];
 
-function readStore(): KnowledgeBase {
-  store.__noesisKnowledgeBase ??= knowledgeBaseSchema.parse(MOCK_KNOWLEDGE_BASE);
-  return store.__noesisKnowledgeBase;
+function toKnowledgeBase(row: KnowledgeBaseRow): KnowledgeBase {
+  // Le jsonb `compliance` contient déjà `profession` (Zod l'exige) : on le passe
+  // tel quel. Le `.parse()` valide la cohérence de l'union discriminée.
+  return knowledgeBaseSchema.parse({
+    identity: row.identity,
+    positioning: row.positioning,
+    audience: row.audience,
+    voice: row.voice,
+    expertise: row.expertise,
+    compliance: row.compliance,
+    networks: row.networks,
+    assets: row.assets,
+    retiredCompliance: row.retired_compliance,
+  });
 }
 
-function writeStore(next: KnowledgeBase): KnowledgeBase {
-  store.__noesisKnowledgeBase = next;
-  return next;
+async function readKnowledgeBaseRow(): Promise<KnowledgeBaseRow> {
+  const cabinetId = await getCurrentCabinetId();
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("knowledge_base")
+    .select("*")
+    .eq("cabinet_id", cabinetId)
+    .maybeSingle();
+  if (error) throw new Error(`Base de connaissance : ${error.message}`);
+  if (!data) {
+    throw new Error(
+      `Base de connaissance introuvable pour le cabinet ${cabinetId}. ` +
+        "Exécutez le seed (pnpm seed).",
+    );
+  }
+  return data;
 }
 
 /** Ordre d'affichage des modules — l'identité d'abord, les assets en dernier. */
@@ -55,13 +66,13 @@ const MODULE_ORDER: readonly KnowledgeBaseModuleKey[] = [
 ] as const;
 
 export async function getKnowledgeBase(): Promise<KnowledgeBase> {
-  return readStore();
+  return toKnowledgeBase(await readKnowledgeBaseRow());
 }
 
 /**
  * Un champ compte comme rempli s'il porte une valeur exploitable : chaîne non
- * vide, liste non vide. `profession` est exclu du calcul — c'est le
- * discriminant du métier, connu d'emblée, pas une case à cocher.
+ * vide, liste non vide. `profession` est exclu — c'est le discriminant du
+ * métier, connu d'emblée, pas une case à cocher.
  */
 function countModule(module: Record<string, unknown>): { filled: number; total: number } {
   let filled = 0;
@@ -83,7 +94,7 @@ function toPercent(filled: number, total: number): number {
 }
 
 export async function getModuleCompletions(): Promise<ModuleCompletion[]> {
-  const knowledgeBase = readStore();
+  const knowledgeBase = await getKnowledgeBase();
 
   return MODULE_ORDER.map((key) => {
     const { filled, total } = countModule(
@@ -95,8 +106,8 @@ export async function getModuleCompletions(): Promise<ModuleCompletion[]> {
 
 /**
  * Complétude globale, en pourcentage. Calculée sur le total des champs et non
- * comme moyenne des modules : un module à trois champs ne doit pas peser
- * autant qu'un module à six.
+ * comme moyenne des modules : un module à trois champs ne doit pas peser autant
+ * qu'un module à six.
  */
 export async function getKnowledgeBaseCompletion(): Promise<number> {
   const completions = await getModuleCompletions();
@@ -108,26 +119,57 @@ export async function getKnowledgeBaseCompletion(): Promise<number> {
 }
 
 /**
- * Écrit un module. Le résultat repasse par le schéma complet : une écriture
- * qui casserait l'invariant (notamment la cohérence de l'union discriminée du
- * module conformité) échoue ici plutôt que de corrompre la base.
+ * Écrit un module. Le résultat repasse par le schéma complet : une écriture qui
+ * casserait l'invariant (cohérence de l'union discriminée conformité) échoue ici
+ * plutôt que de corrompre la base. Écrit la seule colonne concernée ; pour le
+ * module `compliance`, la colonne `profession` est aussi synchronisée.
  */
 export async function updateKnowledgeBaseModule(
   key: KnowledgeBaseModuleKey,
   values: unknown,
 ): Promise<KnowledgeBase> {
-  return writeStore(
-    knowledgeBaseSchema.parse({ ...readStore(), [key]: values }),
-  );
+  const current = await getKnowledgeBase();
+  const merged = knowledgeBaseSchema.parse({ ...current, [key]: values });
+
+  const patch: Database["public"]["Tables"]["knowledge_base"]["Update"] = {
+    [key]: merged[key],
+  };
+  if (key === "compliance") {
+    patch.profession = merged.compliance.profession;
+  }
+
+  const cabinetId = await getCurrentCabinetId();
+  const supabase = getSupabaseServerClient();
+  const { error } = await supabase
+    .from("knowledge_base")
+    .update(patch)
+    .eq("cabinet_id", cabinetId);
+  if (error) throw new Error(`Base de connaissance : ${error.message}`);
+
+  return merged;
 }
 
 /**
- * Change la profession déclarée. La logique de mise de côté / restauration
- * vit dans `lib/knowledge-base.ts` sous forme de fonction pure : elle est
- * ainsi vérifiable sans serveur, et l'appelant décide quand confirmer.
+ * Change la profession déclarée. La mise de côté / restauration des champs
+ * inapplicables est calculée par la fonction PURE `applyProfessionChange`
+ * (`lib/knowledge-base.ts`) — aucune saisie perdue — puis écrite. Touche trois
+ * colonnes (profession, compliance, retired_compliance) en une seule ligne.
  */
 export async function updateProfession(target: Profession): Promise<KnowledgeBase> {
-  return writeStore(
-    knowledgeBaseSchema.parse(applyProfessionChange(readStore(), target)),
-  );
+  const current = await getKnowledgeBase();
+  const next = knowledgeBaseSchema.parse(applyProfessionChange(current, target));
+
+  const cabinetId = await getCurrentCabinetId();
+  const supabase = getSupabaseServerClient();
+  const { error } = await supabase
+    .from("knowledge_base")
+    .update({
+      profession: next.compliance.profession,
+      compliance: next.compliance,
+      retired_compliance: next.retiredCompliance,
+    })
+    .eq("cabinet_id", cabinetId);
+  if (error) throw new Error(`Changement de profession : ${error.message}`);
+
+  return next;
 }
