@@ -1,45 +1,124 @@
-import { accountSchema } from "@/lib/schemas/account";
+import { cache } from "react";
+
+import { accountSchema, teamMemberSchema } from "@/lib/schemas/account";
+import { workspaceSchema } from "@/lib/schemas/workspace";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/types.generated";
 import type { Account, TeamMember } from "@/lib/types/account";
 import type { Workspace } from "@/lib/types/workspace";
-import { MOCK_ACCOUNT } from "@/lib/mock/account";
 
 /**
  * Point de contact unique avec le compte et l'équipe.
  *
- * État sur `globalThis` : Server Actions et Server Components vivant dans
- * deux graphes de modules distincts, une variable de module écrite par une
- * action ne serait jamais relue par la page.
+ * Persisté sur Supabase. Le portail tourne en service_role (RLS contournée)
+ * tant que l'auth n'est pas câblée ; l'identité du « membre connecté » vient
+ * donc d'une COUTURE d'environnement documentée : `NOESIS_CURRENT_MEMBER_ID`.
+ * C'est le seul point d'entrée de l'utilisateur courant — il sera remplacé par
+ * la session Supabase à la tranche auth, sans changer ces signatures.
+ *
+ * `active_workspace_id` vit sur le membre (préférence PAR MEMBRE) : deux membres
+ * d'un même cabinet consultent des espaces différents sans collision.
  */
 
-const store = globalThis as typeof globalThis & { __noesisAccount?: Account };
+type MemberRow = Database["public"]["Tables"]["members"]["Row"];
+type WorkspaceRow = Database["public"]["Tables"]["workspaces"]["Row"];
 
-function readStore(): Account {
-  store.__noesisAccount ??= accountSchema.parse(MOCK_ACCOUNT);
-  return store.__noesisAccount;
+function toTeamMember(row: MemberRow): TeamMember {
+  return teamMemberSchema.parse({
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    role: row.role,
+    joinedAt: new Date(row.joined_at).toISOString(),
+  });
 }
 
-function writeStore(next: Account): Account {
-  store.__noesisAccount = next;
-  return next;
+function toWorkspace(row: WorkspaceRow): Workspace {
+  return workspaceSchema.parse({ id: row.id, name: row.name, kind: row.kind });
+}
+
+/** Ligne brute du membre courant. Non mémoïsé — utilisé par les écritures. */
+async function resolveCurrentMemberRow(): Promise<MemberRow> {
+  const supabase = getSupabaseServerClient();
+  const envId = process.env.NOESIS_CURRENT_MEMBER_ID;
+
+  if (envId) {
+    const { data } = await supabase
+      .from("members")
+      .select("*")
+      .eq("id", envId)
+      .maybeSingle();
+    if (data) return data;
+  }
+
+  // Repli : le membre le plus ancien (déterministe). Couvre un env absent ou un
+  // identifiant obsolète.
+  const { data, error } = await supabase
+    .from("members")
+    .select("*")
+    .order("joined_at", { ascending: true })
+    .limit(1);
+  if (error) throw new Error(`Lecture du membre courant : ${error.message}`);
+
+  const member = data?.[0];
+  if (!member) {
+    throw new Error(
+      "Aucun membre en base. Exécutez le seed (pnpm seed) ou vérifiez " +
+        "NOESIS_CURRENT_MEMBER_ID.",
+    );
+  }
+  return member;
+}
+
+/** Membre courant, mémoïsé par requête (dédup des lectures). */
+const getCurrentMemberRow = cache(resolveCurrentMemberRow);
+
+/** Assemble l'objet Account à partir d'une ligne membre (deux requêtes parallèles). */
+async function buildAccount(member: MemberRow): Promise<Account> {
+  const supabase = getSupabaseServerClient();
+
+  const [membersRes, workspacesRes] = await Promise.all([
+    supabase
+      .from("members")
+      .select("*")
+      .eq("cabinet_id", member.cabinet_id)
+      .order("joined_at", { ascending: true }),
+    supabase
+      .from("workspaces")
+      .select("*")
+      .eq("cabinet_id", member.cabinet_id)
+      .order("id", { ascending: true }),
+  ]);
+
+  if (membersRes.error) throw new Error(`Membres : ${membersRes.error.message}`);
+  if (workspacesRes.error) throw new Error(`Espaces : ${workspacesRes.error.message}`);
+
+  const workspaces = (workspacesRes.data ?? []).map(toWorkspace);
+  const currentWorkspaceId = member.active_workspace_id ?? workspaces[0]?.id;
+
+  return accountSchema.parse({
+    currentMemberId: member.id,
+    members: (membersRes.data ?? []).map(toTeamMember),
+    workspaces,
+    currentWorkspaceId,
+  });
 }
 
 export async function getAccount(): Promise<Account> {
-  return readStore();
+  return buildAccount(await getCurrentMemberRow());
 }
 
-/** Membre connecté. Le premier membre sert de repli — la liste est non vide. */
+/** Membre connecté. */
 export async function getCurrentMember(): Promise<TeamMember> {
-  const account = readStore();
-  const current = account.members.find(
-    (member) => member.id === account.currentMemberId,
-  );
+  return toTeamMember(await getCurrentMemberRow());
+}
 
-  const fallback = account.members[0];
-  if (!current && !fallback) {
-    throw new Error("Compte sans aucun membre : état impossible");
-  }
-
-  return current ?? (fallback as TeamMember);
+/**
+ * Cabinet du membre courant. Sert aux domaines scopés au COMPTE (Base de
+ * Connaissance), là où l'espace actif n'entre pas en jeu.
+ */
+export async function getCurrentCabinetId(): Promise<string> {
+  return (await getCurrentMemberRow()).cabinet_id;
 }
 
 /* -------------------------------------------------------------------------
@@ -47,37 +126,77 @@ export async function getCurrentMember(): Promise<TeamMember> {
    ---------------------------------------------------------------------- */
 
 export async function getWorkspaces(): Promise<Workspace[]> {
-  return readStore().workspaces;
+  const member = await getCurrentMemberRow();
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("workspaces")
+    .select("*")
+    .eq("cabinet_id", member.cabinet_id)
+    .order("id", { ascending: true });
+  if (error) throw new Error(`Espaces : ${error.message}`);
+  return (data ?? []).map(toWorkspace);
 }
 
 /**
  * Identifiant de l'espace actif. C'est LA fonction que consultent les autres
- * domaines (publications, Échanges, connexions) pour se scoper. Quand
- * Supabase arrivera, elle lira la session ; aujourd'hui, le store compte.
+ * domaines (publications, Échanges, connexions) pour se scoper. Elle lira la
+ * session Supabase à la tranche auth ; aujourd'hui, la préférence du membre.
  */
 export async function getActiveWorkspaceId(): Promise<string> {
-  return readStore().currentWorkspaceId;
+  const member = await getCurrentMemberRow();
+  if (member.active_workspace_id) return member.active_workspace_id;
+
+  // Repli : le premier espace du cabinet (active_workspace_id peut être NULL).
+  const supabase = getSupabaseServerClient();
+  const { data } = await supabase
+    .from("workspaces")
+    .select("id")
+    .eq("cabinet_id", member.cabinet_id)
+    .order("id", { ascending: true })
+    .limit(1);
+  const first = data?.[0]?.id;
+  if (!first) throw new Error("Aucun espace pour ce cabinet.");
+  return first;
 }
 
 export async function getActiveWorkspace(): Promise<Workspace> {
-  const account = readStore();
-  const active = account.workspaces.find((w) => w.id === account.currentWorkspaceId);
-  // Le schéma garantit que `currentWorkspaceId` désigne un espace existant.
-  return active ?? (account.workspaces[0] as Workspace);
+  const id = await getActiveWorkspaceId();
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("workspaces")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`Espace actif : ${error.message}`);
+  if (!data) throw new Error(`Espace actif introuvable : ${id}`);
+  return toWorkspace(data);
 }
 
 /**
- * Bascule d'espace : met à jour l'espace actif. Un identifiant inconnu est
- * ignoré plutôt que d'invalider le compte. La bascule ne touche rien d'autre —
- * l'utilisateur reste connecté, seules les données scopées changent de vue.
+ * Bascule d'espace : met à jour l'espace actif DU MEMBRE COURANT. Un identifiant
+ * hors du cabinet est ignoré plutôt que d'invalider le compte. La bascule ne
+ * touche rien d'autre — seules les données scopées changent de vue.
  */
 export async function switchWorkspace(workspaceId: string): Promise<Account> {
-  const account = readStore();
-  if (!account.workspaces.some((w) => w.id === workspaceId)) return account;
+  const member = await getCurrentMemberRow();
+  const supabase = getSupabaseServerClient();
 
-  return writeStore(
-    accountSchema.parse({ ...account, currentWorkspaceId: workspaceId }),
-  );
+  const { data: workspace } = await supabase
+    .from("workspaces")
+    .select("id")
+    .eq("id", workspaceId)
+    .eq("cabinet_id", member.cabinet_id)
+    .maybeSingle();
+  if (!workspace) return buildAccount(member);
+
+  const { error } = await supabase
+    .from("members")
+    .update({ active_workspace_id: workspaceId })
+    .eq("id", member.id);
+  if (error) throw new Error(`Bascule d'espace : ${error.message}`);
+
+  // Relecture fraîche (hors cache) pour un retour cohérent.
+  return buildAccount(await resolveCurrentMemberRow());
 }
 
 export async function updateMemberName(
@@ -85,15 +204,19 @@ export async function updateMemberName(
   fullName: string,
 ): Promise<Account> {
   const trimmed = fullName.trim();
-  if (trimmed.length === 0) return readStore();
+  if (trimmed.length === 0) return getAccount();
 
-  const account = readStore();
-  return writeStore(
-    accountSchema.parse({
-      ...account,
-      members: account.members.map((member) =>
-        member.id === memberId ? { ...member, fullName: trimmed } : member,
-      ),
-    }),
-  );
+  const current = await getCurrentMemberRow();
+  const supabase = getSupabaseServerClient();
+
+  // Scoped au cabinet du membre courant : on ne renomme jamais un membre
+  // d'un autre cabinet.
+  const { error } = await supabase
+    .from("members")
+    .update({ full_name: trimmed })
+    .eq("id", memberId)
+    .eq("cabinet_id", current.cabinet_id);
+  if (error) throw new Error(`Renommage : ${error.message}`);
+
+  return buildAccount(await resolveCurrentMemberRow());
 }
