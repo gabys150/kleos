@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Check, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
+import { decidePublicationAction } from "@/app/(app)/publications/actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -16,30 +18,52 @@ import { Textarea } from "@/components/ui/textarea";
  * tranchée dans CLAUDE.md). Le bouton reste donc désactivé tant que le champ
  * est vide.
  *
- * La persistance arrive avec Supabase : `lib/supabase/` lève volontairement
- * une erreur aujourd'hui. On notifie l'utilisateur sans prétendre avoir
- * enregistré quoi que ce soit.
+ * Persisté sur Supabase via `decidePublicationAction` (RPC transactionnel :
+ * « valider » → programmée ; « révision » → en révision + commentaire du motif).
+ * `router.refresh()` reprend l'état à jour après l'écriture.
  */
 export function DecisionPanel({ publicationId }: { publicationId: string }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [mode, setMode] = useState<"idle" | "revision">("idle");
   const [reason, setReason] = useState("");
 
   const reasonIsEmpty = reason.trim().length === 0;
 
   function onApprove() {
-    toast.success("Publication validée", {
-      description: "Elle sera programmée à la date prévue.",
+    startTransition(async () => {
+      try {
+        await decidePublicationAction(publicationId, "valider");
+        toast.success("Publication validée", {
+          description: "Elle sera programmée à la date prévue.",
+        });
+        router.refresh();
+      } catch {
+        toast.error("La validation a échoué", {
+          description: "Réessayez dans un instant.",
+        });
+      }
     });
   }
 
   function onRequestRevision() {
     if (reasonIsEmpty) return;
 
-    toast.success("Révision demandée", {
-      description: "Votre motif a été transmis à l'équipe Noesis.",
+    startTransition(async () => {
+      try {
+        await decidePublicationAction(publicationId, "revision", reason);
+        toast.success("Révision demandée", {
+          description: "Votre motif a été transmis à l'équipe Noesis.",
+        });
+        setReason("");
+        setMode("idle");
+        router.refresh();
+      } catch {
+        toast.error("L'envoi a échoué", {
+          description: "Réessayez dans un instant.",
+        });
+      }
     });
-    setReason("");
-    setMode("idle");
   }
 
   return (
@@ -53,13 +77,14 @@ export function DecisionPanel({ publicationId }: { publicationId: string }) {
 
       {mode === "idle" ? (
         <div className="flex flex-col gap-2">
-          <Button onClick={onApprove} className="w-full">
+          <Button onClick={onApprove} disabled={isPending} className="w-full">
             <Check aria-hidden strokeWidth={1.5} />
             Valider et programmer
           </Button>
           <Button
             variant="outline"
             onClick={() => setMode("revision")}
+            disabled={isPending}
             className="w-full"
           >
             <RotateCcw aria-hidden strokeWidth={1.5} />
@@ -90,7 +115,7 @@ export function DecisionPanel({ publicationId }: { publicationId: string }) {
           <div className="flex gap-2">
             <Button
               onClick={onRequestRevision}
-              disabled={reasonIsEmpty}
+              disabled={reasonIsEmpty || isPending}
               className="flex-1"
             >
               Envoyer la demande
@@ -101,6 +126,7 @@ export function DecisionPanel({ publicationId }: { publicationId: string }) {
                 setMode("idle");
                 setReason("");
               }}
+              disabled={isPending}
             >
               Annuler
             </Button>

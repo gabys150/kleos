@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { addCommentAction } from "@/app/(app)/publications/actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -18,9 +20,12 @@ import { Textarea } from "@/components/ui/textarea";
  * (À ne pas confondre non plus avec « Échanges », le fil global : ici tout
  * reste attaché à ce contenu précis.)
  *
- * La persistance arrive avec Supabase : on notifie sans prétendre enregistrer.
+ * Persisté sur Supabase via `addCommentAction` ; `router.refresh()` réaffiche
+ * le fil de commentaires à jour.
  */
 export function CommentComposer({ publicationId }: { publicationId: string }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [body, setBody] = useState("");
   const isEmpty = body.trim().length === 0;
 
@@ -28,10 +33,20 @@ export function CommentComposer({ publicationId }: { publicationId: string }) {
     event.preventDefault();
     if (isEmpty) return;
 
-    toast.success("Commentaire envoyé", {
-      description: "L'équipe Noesis le verra sur cette publication.",
+    startTransition(async () => {
+      try {
+        await addCommentAction(publicationId, body);
+        toast.success("Commentaire envoyé", {
+          description: "L'équipe Noesis le verra sur cette publication.",
+        });
+        setBody("");
+        router.refresh();
+      } catch {
+        toast.error("L'envoi a échoué", {
+          description: "Réessayez dans un instant.",
+        });
+      }
     });
-    setBody("");
   }
 
   return (
@@ -50,7 +65,12 @@ export function CommentComposer({ publicationId }: { publicationId: string }) {
         <p className="text-xs text-text-muted">
           Un commentaire n&apos;engage aucune décision.
         </p>
-        <Button type="submit" variant="secondary" size="sm" disabled={isEmpty}>
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          disabled={isEmpty || isPending}
+        >
           Commenter
         </Button>
       </div>
