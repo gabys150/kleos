@@ -19,6 +19,14 @@ function at(offsetDays: number, hour: number, minute: number): string {
 
 export const MOCK_ACCOUNT = {
   currentMemberId: "mbr-01",
+  // Deux espaces de diffusion. Basculer entre eux change publications,
+  // calendrier, réseaux connectés et fil Échanges — mais pas l'équipe, les
+  // notifications ni la Base de Connaissance (partagées par le compte).
+  currentWorkspaceId: "ws-01",
+  workspaces: [
+    { id: "ws-01", name: "Cabinet Martin", kind: "entreprise" },
+    { id: "ws-02", name: "Claire Martin — Perso", kind: "perso" },
+  ],
   members: [
     {
       id: "mbr-01",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { getActiveWorkspaceId } from "@/lib/data/account";
 import { publicationSchema } from "@/lib/schemas/publication";
 import type {
   Network,
@@ -63,14 +64,31 @@ function compareForStatus(status: PublicationStatus | undefined) {
     direction * (Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
 }
 
+/**
+ * Publications de l'ESPACE ACTIF. Le scoping par espace est implicite — il
+ * n'est pas un filtre de l'appelant mais une frontière : le flux et le
+ * calendrier ne montrent jamais que l'espace courant. (Côté Supabase, ce sera
+ * la RLS ; ici, on filtre sur `workspaceId`.)
+ */
+async function activeWorkspacePublications(): Promise<Publication[]> {
+  const workspaceId = await getActiveWorkspaceId();
+  return publicationsStore().filter((p) => p.workspaceId === workspaceId);
+}
+
 export async function listPublications(
   filters: PublicationFilters = {},
 ): Promise<Publication[]> {
-  return publicationsStore()
+  return (await activeWorkspacePublications())
     .filter((publication) => matches(publication, filters))
     .sort(compareForStatus(filters.status));
 }
 
+/**
+ * Détail par id. Volontairement NON scopé par espace : l'id est unique, et la
+ * page de détail n'est atteinte que par un lien de l'espace courant. Scoper
+ * ici fragiliserait les liens profonds sans gain — la RLS Supabase, elle,
+ * garantira l'isolement inter-cabinets.
+ */
 export async function getPublicationById(
   publicationId: string,
 ): Promise<Publication | null> {
@@ -92,7 +110,7 @@ export async function countPublicationsByStatus(
     "en-revision": 0,
   };
 
-  for (const publication of publicationsStore()) {
+  for (const publication of await activeWorkspacePublications()) {
     if (matches(publication, filters)) counts[publication.status] += 1;
   }
 

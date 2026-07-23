@@ -1,21 +1,52 @@
-import { settingsSchema } from "@/lib/schemas/settings";
-import type { NotificationPreferences, Settings } from "@/lib/types/settings";
-import { MOCK_SETTINGS } from "@/lib/mock/settings";
+import { z } from "zod";
+
+import { getActiveWorkspaceId } from "@/lib/data/account";
+import {
+  networkConnectionSchema,
+  notificationPreferencesSchema,
+} from "@/lib/schemas/settings";
+import type {
+  NetworkConnection,
+  NotificationPreferences,
+} from "@/lib/types/settings";
+import { MOCK_NETWORK_CONNECTIONS, MOCK_NOTIFICATIONS } from "@/lib/mock/settings";
 
 /**
- * Point de contact unique avec les paramètres. État sur `globalThis`, même
- * raison que les autres domaines.
+ * Paramètres. Deux portées distinctes :
+ *
+ * - **connexions réseaux** : PAR ESPACE. `getActiveConnections()` ne renvoie
+ *   que celles de l'espace courant — un espace a ses propres comptes.
+ * - **notifications** : PERSONNELLES (niveau membre), donc hors espace :
+ *   changer d'espace ne les modifie pas.
+ *
+ * État sur `globalThis`, même raison que les autres domaines.
  */
 
-const store = globalThis as typeof globalThis & { __noesisSettings?: Settings };
+const store = globalThis as typeof globalThis & {
+  __noesisConnections?: NetworkConnection[];
+  __noesisNotifications?: NotificationPreferences;
+};
 
-function readStore(): Settings {
-  store.__noesisSettings ??= settingsSchema.parse(MOCK_SETTINGS);
-  return store.__noesisSettings;
+function connectionsStore(): NetworkConnection[] {
+  store.__noesisConnections ??= z
+    .array(networkConnectionSchema)
+    .parse(MOCK_NETWORK_CONNECTIONS);
+  return store.__noesisConnections;
 }
 
-export async function getSettings(): Promise<Settings> {
-  return readStore();
+function notificationsStore(): NotificationPreferences {
+  store.__noesisNotifications ??= notificationPreferencesSchema.parse(MOCK_NOTIFICATIONS);
+  return store.__noesisNotifications;
+}
+
+/** Connexions réseaux de l'espace actif. */
+export async function getActiveConnections(): Promise<NetworkConnection[]> {
+  const workspaceId = await getActiveWorkspaceId();
+  return connectionsStore().filter((c) => c.workspaceId === workspaceId);
+}
+
+export async function getNotifications(): Promise<NotificationPreferences> {
+  return notificationsStore();
 }
 
 /**
@@ -26,12 +57,8 @@ export async function getSettings(): Promise<Settings> {
  */
 export async function updateNotificationPreferences(
   preferences: NotificationPreferences,
-): Promise<Settings> {
-  const next = settingsSchema.parse({
-    ...readStore(),
-    notifications: preferences,
-  });
-
-  store.__noesisSettings = next;
+): Promise<NotificationPreferences> {
+  const next = notificationPreferencesSchema.parse(preferences);
+  store.__noesisNotifications = next;
   return next;
 }

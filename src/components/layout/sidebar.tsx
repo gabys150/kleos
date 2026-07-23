@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
 
+import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import {
   PRIMARY_NAV,
   SECONDARY_NAV,
@@ -11,18 +12,28 @@ import {
   type NavItem,
 } from "@/lib/navigation";
 import type { ShellSummary } from "@/lib/data/shell";
+import type { Workspace } from "@/lib/types/workspace";
 import { cn } from "@/lib/utils";
 
 type SidebarProps = {
   summary: ShellSummary;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
 };
 
-export function Sidebar({ summary }: SidebarProps) {
+export function Sidebar({ summary, workspaces, activeWorkspaceId }: SidebarProps) {
   const pathname = usePathname();
 
   return (
     <aside className="flex h-dvh w-[216px] shrink-0 flex-col border-r border-border-subtle bg-surface-1">
       <Brand />
+
+      <div className="px-2.5 pt-2">
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspaceId}
+        />
+      </div>
 
       <nav
         aria-label="Navigation principale"

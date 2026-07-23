@@ -16,6 +16,8 @@ export const messageAuthorSchema = z.enum(["client", "equipe"]);
 
 export const messageSchema = z.object({
   id: z.string().min(1),
+  /** Espace de diffusion : chaque espace a son propre fil Échanges. */
+  workspaceId: z.string().min(1),
   author: messageAuthorSchema,
   body: z.string().min(1),
   createdAt: z.iso.datetime(),

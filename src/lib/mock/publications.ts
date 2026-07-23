@@ -26,6 +26,7 @@ function at(offsetDays: number, hour: number, minute: number): string {
 export const MOCK_PUBLICATIONS = [
   {
     id: "pub-01",
+    workspaceId: "ws-02",
     networks: ["linkedin", "instagram", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -40,6 +41,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-02",
+    workspaceId: "ws-01",
     networks: ["instagram", "linkedin", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -57,6 +59,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-03",
+    workspaceId: "ws-01",
     networks: ["facebook", "x", "threads"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -69,6 +72,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-04",
+    workspaceId: "ws-01",
     networks: ["linkedin", "tiktok", "instagram", "facebook"],
     isCollaborative: true,
     collaboratorIds: ["col-01"],
@@ -83,6 +87,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-05",
+    workspaceId: "ws-02",
     networks: ["x", "instagram", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -96,6 +101,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-06",
+    workspaceId: "ws-01",
     networks: ["linkedin", "instagram", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -115,6 +121,7 @@ export const MOCK_PUBLICATIONS = [
   // au lieu de laisser ce chemin non couvert.
   {
     id: "pub-17",
+    workspaceId: "ws-01",
     networks: ["instagram", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -128,6 +135,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-18",
+    workspaceId: "ws-01",
     networks: ["x", "threads"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -140,6 +148,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-19",
+    workspaceId: "ws-01",
     networks: ["x", "threads"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -152,6 +161,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-20",
+    workspaceId: "ws-01",
     networks: ["linkedin", "instagram", "facebook", "x", "tiktok", "threads"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -165,6 +175,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-07",
+    workspaceId: "ws-01",
     networks: ["instagram", "facebook"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -178,6 +189,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-08",
+    workspaceId: "ws-01",
     networks: ["linkedin"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -198,6 +210,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-09",
+    workspaceId: "ws-01",
     networks: ["facebook", "tiktok", "instagram", "youtube"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -212,6 +225,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-10",
+    workspaceId: "ws-01",
     networks: ["instagram", "linkedin"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -229,6 +243,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-11",
+    workspaceId: "ws-02",
     networks: ["x", "threads"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -241,6 +256,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-12",
+    workspaceId: "ws-01",
     networks: ["linkedin", "x"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -260,6 +276,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-13",
+    workspaceId: "ws-02",
     networks: ["instagram"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -280,6 +297,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-14",
+    workspaceId: "ws-01",
     networks: ["facebook", "instagram"],
     isCollaborative: false,
     collaboratorIds: [],
@@ -296,6 +314,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-15",
+    workspaceId: "ws-01",
     networks: ["linkedin", "youtube", "tiktok", "instagram", "facebook"],
     isCollaborative: true,
     collaboratorIds: ["col-02"],
@@ -310,6 +329,7 @@ export const MOCK_PUBLICATIONS = [
   },
   {
     id: "pub-16",
+    workspaceId: "ws-01",
     networks: ["x", "threads", "instagram"],
     isCollaborative: false,
     collaboratorIds: [],

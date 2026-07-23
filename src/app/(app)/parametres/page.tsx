@@ -7,16 +7,18 @@ import { SettingsSection } from "@/components/settings/settings-section";
 import { TeamSection } from "@/components/settings/team-section";
 import { PageContainer, PageHeader } from "@/components/shared/page-header";
 import { canManageConnections, canManageTeam } from "@/lib/account";
-import { getAccount, getCurrentMember } from "@/lib/data/account";
-import { getSettings } from "@/lib/data/settings";
+import { getAccount, getActiveWorkspace, getCurrentMember } from "@/lib/data/account";
+import { getActiveConnections, getNotifications } from "@/lib/data/settings";
 
 export const metadata: Metadata = { title: "Paramètres" };
 
 export default async function SettingsPage() {
-  const [account, member, settings] = await Promise.all([
+  const [account, member, connections, notifications, workspace] = await Promise.all([
     getAccount(),
     getCurrentMember(),
-    getSettings(),
+    getActiveConnections(),
+    getNotifications(),
+    getActiveWorkspace(),
   ]);
 
   const seesConnections = canManageConnections(member.role);
@@ -33,9 +35,9 @@ export default async function SettingsPage() {
         {seesConnections ? (
           <SettingsSection
             title="Réseaux connectés"
-            description="L'état de vos comptes de diffusion. La connexion est établie par l'équipe Noesis : signalez-nous un compte à reconnecter via Échanges."
+            description={`Les comptes de diffusion de l'espace « ${workspace.name} ». Chaque espace a ses propres réseaux ; la connexion est établie par l'équipe Noesis.`}
           >
-            <NetworkConnections connections={settings.connections} />
+            <NetworkConnections connections={connections} />
           </SettingsSection>
         ) : (
           <SettingsSection
@@ -55,7 +57,7 @@ export default async function SettingsPage() {
           title="Notifications"
           description="Ces préférences sont personnelles : elles ne concernent que votre compte."
         >
-          <NotificationPreferencesSection preferences={settings.notifications} />
+          <NotificationPreferencesSection preferences={notifications} />
         </SettingsSection>
 
         <SettingsSection

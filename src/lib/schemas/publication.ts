@@ -54,6 +54,8 @@ export const commentSchema = z.object({
  */
 const publicationBaseSchema = z.object({
   id: z.string().min(1),
+  /** Espace de diffusion propriétaire (cf. `workspace.ts`). */
+  workspaceId: z.string().min(1),
   /**
    * Réseaux de diffusion — multi-sélection (≥1). Pré-remplis selon le format
    * (`DEFAULT_NETWORKS_BY_FORMAT` dans `lib/publications.ts`), puis librement

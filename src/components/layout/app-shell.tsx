@@ -2,6 +2,7 @@ import { CommandMenu } from "@/components/layout/command-menu";
 import { PageTransition } from "@/components/layout/page-transition";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { getActiveWorkspaceId, getWorkspaces } from "@/lib/data/account";
 import { getShellSummary } from "@/lib/data/shell";
 
 /**
@@ -13,11 +14,19 @@ import { getShellSummary } from "@/lib/data/shell";
  * parlera à Supabase, ce fichier sera le seul concerné.
  */
 export async function AppShell({ children }: { children: React.ReactNode }) {
-  const summary = await getShellSummary();
+  const [summary, workspaces, activeWorkspaceId] = await Promise.all([
+    getShellSummary(),
+    getWorkspaces(),
+    getActiveWorkspaceId(),
+  ]);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-bg-base">
-      <Sidebar summary={summary} />
+      <Sidebar
+        summary={summary}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />

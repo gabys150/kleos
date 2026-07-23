@@ -1,3 +1,4 @@
+import { getActiveWorkspaceId } from "@/lib/data/account";
 import { conversationSchema } from "@/lib/schemas/conversation";
 import type { Message } from "@/lib/types/conversation";
 import { MOCK_CONVERSATION } from "@/lib/mock/conversation";
@@ -29,20 +30,29 @@ function writeStore(next: Message[]): Message[] {
   return next;
 }
 
-/** Fil complet, du plus ancien au plus récent — l'ordre de lecture. */
+/**
+ * Fil de l'ESPACE ACTIF, du plus ancien au plus récent. Chaque espace a son
+ * propre fil Échanges — on ne mélange jamais les conversations.
+ */
 export async function listMessages(): Promise<Message[]> {
-  return [...readStore()].sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
-  );
+  const workspaceId = await getActiveWorkspaceId();
+  return readStore()
+    .filter((message) => message.workspaceId === workspaceId)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
 
 /**
- * Messages de l'équipe non encore lus. Ceux du client ne comptent jamais :
- * on ne notifie personne de ses propres messages.
+ * Messages de l'équipe non lus DANS L'ESPACE ACTIF. Ceux du client ne comptent
+ * jamais : on ne notifie personne de ses propres messages. La pastille de la
+ * Sidebar reflète donc l'espace courant.
  */
 export async function countUnreadMessages(): Promise<number> {
+  const workspaceId = await getActiveWorkspaceId();
   return readStore().filter(
-    (message) => message.author === "equipe" && !message.readByClient,
+    (message) =>
+      message.workspaceId === workspaceId &&
+      message.author === "equipe" &&
+      !message.readByClient,
   ).length;
 }
 
@@ -50,8 +60,10 @@ export async function sendClientMessage(body: string): Promise<Message[]> {
   const trimmed = body.trim();
   if (trimmed.length === 0) return readStore();
 
+  const workspaceId = await getActiveWorkspaceId();
   const message: Message = {
     id: `msg-${Date.now()}`,
+    workspaceId,
     author: "client",
     body: trimmed,
     createdAt: new Date().toISOString(),
@@ -61,11 +73,18 @@ export async function sendClientMessage(body: string): Promise<Message[]> {
   return writeStore([...readStore(), message]);
 }
 
-/** Appelé à l'ouverture d'Échanges : la pastille de la Sidebar retombe. */
+/**
+ * Ouverture d'Échanges : marque comme lus les messages de L'ESPACE ACTIF. Les
+ * autres espaces gardent leurs non-lus — d'où le retour de la pastille en
+ * changeant d'espace.
+ */
 export async function markConversationAsRead(): Promise<Message[]> {
+  const workspaceId = await getActiveWorkspaceId();
   return writeStore(
     readStore().map((message) =>
-      message.readByClient ? message : { ...message, readByClient: true },
+      message.workspaceId === workspaceId && !message.readByClient
+        ? { ...message, readByClient: true }
+        : message,
     ),
   );
 }

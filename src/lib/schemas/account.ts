@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { workspaceSchema } from "@/lib/schemas/workspace";
+
 /**
  * Compte et équipe du cabinet.
  *
@@ -22,8 +24,17 @@ export const teamMemberSchema = z.object({
   joinedAt: z.iso.datetime(),
 });
 
-export const accountSchema = z.object({
-  /** Membre connecté — c'est son rôle qui ouvre ou ferme les sections. */
-  currentMemberId: z.string().min(1),
-  members: z.array(teamMemberSchema).min(1),
-});
+export const accountSchema = z
+  .object({
+    /** Membre connecté — c'est son rôle qui ouvre ou ferme les sections. */
+    currentMemberId: z.string().min(1),
+    members: z.array(teamMemberSchema).min(1),
+    /** Espaces de diffusion du compte (au moins un). */
+    workspaces: z.array(workspaceSchema).min(1),
+    /** Espace actif — celui dont on voit publications, calendrier, réseaux… */
+    currentWorkspaceId: z.string().min(1),
+  })
+  .refine(
+    (account) => account.workspaces.some((w) => w.id === account.currentWorkspaceId),
+    { path: ["currentWorkspaceId"], message: "L'espace actif doit exister." },
+  );

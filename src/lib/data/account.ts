@@ -1,5 +1,6 @@
 import { accountSchema } from "@/lib/schemas/account";
 import type { Account, TeamMember } from "@/lib/types/account";
+import type { Workspace } from "@/lib/types/workspace";
 import { MOCK_ACCOUNT } from "@/lib/mock/account";
 
 /**
@@ -39,6 +40,44 @@ export async function getCurrentMember(): Promise<TeamMember> {
   }
 
   return current ?? (fallback as TeamMember);
+}
+
+/* -------------------------------------------------------------------------
+   Espaces de diffusion
+   ---------------------------------------------------------------------- */
+
+export async function getWorkspaces(): Promise<Workspace[]> {
+  return readStore().workspaces;
+}
+
+/**
+ * Identifiant de l'espace actif. C'est LA fonction que consultent les autres
+ * domaines (publications, Échanges, connexions) pour se scoper. Quand
+ * Supabase arrivera, elle lira la session ; aujourd'hui, le store compte.
+ */
+export async function getActiveWorkspaceId(): Promise<string> {
+  return readStore().currentWorkspaceId;
+}
+
+export async function getActiveWorkspace(): Promise<Workspace> {
+  const account = readStore();
+  const active = account.workspaces.find((w) => w.id === account.currentWorkspaceId);
+  // Le schéma garantit que `currentWorkspaceId` désigne un espace existant.
+  return active ?? (account.workspaces[0] as Workspace);
+}
+
+/**
+ * Bascule d'espace : met à jour l'espace actif. Un identifiant inconnu est
+ * ignoré plutôt que d'invalider le compte. La bascule ne touche rien d'autre —
+ * l'utilisateur reste connecté, seules les données scopées changent de vue.
+ */
+export async function switchWorkspace(workspaceId: string): Promise<Account> {
+  const account = readStore();
+  if (!account.workspaces.some((w) => w.id === workspaceId)) return account;
+
+  return writeStore(
+    accountSchema.parse({ ...account, currentWorkspaceId: workspaceId }),
+  );
 }
 
 export async function updateMemberName(
