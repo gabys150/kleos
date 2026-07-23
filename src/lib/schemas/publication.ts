@@ -104,12 +104,33 @@ const publicationUnionSchema = z.discriminatedUnion("format", [
 ]);
 
 /**
- * Invariant inter-champs : un post collaboratif doit désigner au moins un
- * partenaire. Porté par un `superRefine` sur l'union — le discriminant reste
- * `format`, cette contrainte-ci est transversale à toutes les variantes.
+ * Invariants inter-champs du post collaboratif (Collab natif IG/FB). Portés par
+ * un `superRefine` sur l'union — le discriminant reste `format`, ces
+ * contraintes sont transversales à toutes les variantes.
+ *
+ * Le Collab n'existe que sur Instagram et Facebook : un post ne peut donc être
+ * collaboratif que si l'un de ces deux réseaux est visé. Et un post
+ * collaboratif doit désigner au moins un partenaire. (Que les partenaires
+ * retenus soient bien sur les réseaux cochés relève du panneau d'édition, qui
+ * seul connaît le réseau de chaque compte.)
  */
 export const publicationSchema = publicationUnionSchema.superRefine((publication, ctx) => {
-  if (publication.isCollaborative && publication.collaboratorIds.length === 0) {
+  if (!publication.isCollaborative) return;
+
+  const targetsCollabNetwork =
+    publication.networks.includes("instagram") ||
+    publication.networks.includes("facebook");
+
+  if (!targetsCollabNetwork) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["isCollaborative"],
+      message:
+        "Le post collaboratif requiert Instagram ou Facebook parmi les réseaux.",
+    });
+  }
+
+  if (publication.collaboratorIds.length === 0) {
     ctx.addIssue({
       code: "custom",
       path: ["collaboratorIds"],

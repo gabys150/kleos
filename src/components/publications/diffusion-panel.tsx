@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -21,8 +21,15 @@ import { cn } from "@/lib/utils";
  * statuts encore ouverts (`a-valider`, `programmee`) ; en lecture au-delà, une
  * publication déjà en ligne ne se rediffuse pas depuis ce portail.
  *
- * Deux invariants tenus côté UI, puis revérifiés côté serveur : au moins un
- * réseau, et — si « post collaboratif » est coché — au moins un partenaire.
+ * Le « post collaboratif » est le Collab natif Instagram/Facebook : un post
+ * UNIQUE co-attribué à deux comptes, visible sur les deux profils — pas une
+ * diffusion multi-comptes. Il n'existe donc que si Instagram ou Facebook est
+ * visé, et les partenaires proposés se limitent aux comptes présents sur les
+ * réseaux cochés. Décocher IG/FB annule le post collaboratif, sans état
+ * invalide silencieux.
+ *
+ * Invariants tenus côté UI puis revérifiés côté serveur : au moins un réseau ;
+ * si collaboratif, IG ou FB visé ET au moins un partenaire.
  */
 export function DiffusionPanel({
   publicationId,
@@ -45,6 +52,15 @@ export function DiffusionPanel({
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(initialCollaboratorIds);
   const [isPending, startTransition] = useTransition();
 
+  // Le Collab n'existe que sur IG/FB : la coche n'a de sens que si l'un des
+  // deux est visé. Les partenaires proposés se restreignent aux comptes dont
+  // le réseau est effectivement coché.
+  const collabAvailable =
+    networks.includes("instagram") || networks.includes("facebook");
+  const eligiblePartners = collaborativeAccounts.filter((account) =>
+    networks.includes(account.network),
+  );
+
   const noNetwork = networks.length === 0;
   const collabWithoutPartner = isCollaborative && collaboratorIds.length === 0;
   const invalid = noNetwork || collabWithoutPartner;
@@ -53,6 +69,23 @@ export function DiffusionPanel({
     !sameSet(networks, initialNetworks) ||
     isCollaborative !== initialIsCollaborative ||
     !sameSet(collaboratorIds, initialCollaboratorIds);
+
+  // Cohérence : quand les réseaux changent, on élague les partenaires devenus
+  // hors-cible ; et si plus aucun réseau Collab n'est visé, on annule le post
+  // collaboratif. Jamais d'état invalide laissé en place en silence.
+  useEffect(() => {
+    if (!collabAvailable) {
+      if (isCollaborative || collaboratorIds.length > 0) {
+        setIsCollaborative(false);
+        setCollaboratorIds([]);
+      }
+      return;
+    }
+    const eligibleIds = new Set(eligiblePartners.map((account) => account.id));
+    const pruned = collaboratorIds.filter((id) => eligibleIds.has(id));
+    if (pruned.length !== collaboratorIds.length) setCollaboratorIds(pruned);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [networks]);
 
   function toggleNetwork(network: Network) {
     setNetworks((current) =>
@@ -169,29 +202,34 @@ export function DiffusionPanel({
         ) : null}
       </fieldset>
 
-      <div className="flex flex-col gap-3 border-t border-border-subtle pt-3">
-        <label className="flex items-start gap-2.5">
-          <Checkbox
-            checked={isCollaborative}
-            onCheckedChange={(checked) => onCollaborativeChange(checked === true)}
-            className="mt-0.5"
-          />
-          <span className="flex flex-col gap-0.5">
-            <span className="text-sm text-text-primary">Post collaboratif</span>
-            <span className="text-xs text-text-muted">
-              Copublié avec un ou plusieurs comptes partenaires.
+      {/* Le Collab est propre à Instagram/Facebook : la coche n'apparaît que
+          si l'un des deux est visé. */}
+      {collabAvailable ? (
+        <div className="flex flex-col gap-3 border-t border-border-subtle pt-3">
+          <label className="flex items-start gap-2.5">
+            <Checkbox
+              checked={isCollaborative}
+              onCheckedChange={(checked) => onCollaborativeChange(checked === true)}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm text-text-primary">Post collaboratif</span>
+              <span className="text-xs text-text-muted">
+                Collab Instagram/Facebook : un post co-signé, visible sur les deux
+                profils.
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
 
-        {isCollaborative ? (
-          <div className="flex flex-col gap-1.5 pl-7">
-            {collaborativeAccounts.length === 0 ? (
-              <p className="text-xs text-text-muted">
-                Aucun compte collaboratif. Ajoutez-en dans votre Profil.
-              </p>
-            ) : (
-              collaborativeAccounts.map((account) => {
+          {isCollaborative ? (
+            <div className="flex flex-col gap-1.5 pl-7">
+              {eligiblePartners.length === 0 ? (
+                <p className="text-xs text-text-muted">
+                  Aucun compte partenaire sur les réseaux visés. Ajoutez-en dans
+                  votre Profil.
+                </p>
+              ) : (
+                eligiblePartners.map((account) => {
                 const checked = collaboratorIds.includes(account.id);
                 return (
                   <label
@@ -222,7 +260,8 @@ export function DiffusionPanel({
             ) : null}
           </div>
         ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-end gap-3 border-t border-border-subtle pt-3">
         {isDirty ? (

@@ -8,18 +8,18 @@ export const MOCK_COLLABORATIVE_ACCOUNTS = [
     id: "col-01",
     name: "Cabinet Durand & Associés",
     handle: "@cabinetdurand",
-    network: "linkedin",
+    network: "instagram",
   },
   {
     id: "col-02",
     name: "Fédération des CGP",
     handle: "@federation_cgp",
-    network: "instagram",
+    network: "facebook",
   },
   {
     id: "col-03",
     name: "Notaires de Nouvelle-Aquitaine",
     handle: "@notaires_na",
-    network: "facebook",
+    network: "instagram",
   },
 ];
