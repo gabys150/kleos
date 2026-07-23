@@ -5,14 +5,16 @@ import { ArrowLeft } from "lucide-react";
 
 import { CommentComposer } from "@/components/publications/comment-composer";
 import { DecisionPanel } from "@/components/publications/decision-panel";
+import { DiffusionPanel } from "@/components/publications/diffusion-panel";
 import { PublicationComments } from "@/components/publications/publication-comments";
 import { PublicationPreview } from "@/components/publications/publication-preview";
-import { NetworkIcon } from "@/components/shared/network-icon";
+import { NetworkStack } from "@/components/shared/network-stack";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { PageContainer } from "@/components/shared/page-header";
+import { listCollaborativeAccounts } from "@/lib/data/collaboration";
 import { getPublicationById } from "@/lib/data/publications";
 import { formatParisDayLabel, formatParisTime } from "@/lib/datetime";
-import { FORMAT_META, NETWORK_LABEL, getPublicationExcerpt } from "@/lib/publications";
+import { FORMAT_META, getPublicationExcerpt } from "@/lib/publications";
 import type { Publication } from "@/lib/types/publication";
 
 export const metadata: Metadata = { title: "Détail de la publication" };
@@ -23,9 +25,17 @@ export default async function PublicationDetailPage({
   params: Promise<{ publicationId: string }>;
 }) {
   const { publicationId } = await params;
-  const publication = await getPublicationById(publicationId);
+  const [publication, collaborativeAccounts] = await Promise.all([
+    getPublicationById(publicationId),
+    listCollaborativeAccounts(),
+  ]);
 
   if (!publication) notFound();
+
+  // La diffusion s'édite tant que la publication n'est pas partie : à valider
+  // ou programmée. Au-delà (publiée, en révision), elle est en lecture.
+  const diffusionEditable =
+    publication.status === "a-valider" || publication.status === "programmee";
 
   return (
     <PageContainer>
@@ -48,6 +58,17 @@ export default async function PublicationDetailPage({
             <PublicationComments comments={publication.comments} />
             <CommentComposer publicationId={publication.id} />
           </section>
+
+          {/* Sous la zone commentaire (ordre demandé) : multi-sélection des
+              réseaux, puis la coche « post collaboratif ». */}
+          <DiffusionPanel
+            publicationId={publication.id}
+            networks={publication.networks}
+            isCollaborative={publication.isCollaborative}
+            collaboratorIds={publication.collaboratorIds}
+            collaborativeAccounts={collaborativeAccounts}
+            editable={diffusionEditable}
+          />
         </div>
 
         <aside className="flex flex-col gap-4 lg:sticky lg:top-6 lg:self-start">
@@ -78,11 +99,8 @@ function PublicationMeta({ publication }: { publication: Publication }) {
           <StatusBadge status={publication.status} />
         </MetaRow>
 
-        <MetaRow label="Réseau">
-          <span className="flex items-center gap-2 text-text-secondary">
-            <NetworkIcon network={publication.network} />
-            {NETWORK_LABEL[publication.network]}
-          </span>
+        <MetaRow label={publication.networks.length > 1 ? "Réseaux" : "Réseau"}>
+          <NetworkStack networks={publication.networks} className="justify-end" />
         </MetaRow>
 
         <MetaRow label="Format">

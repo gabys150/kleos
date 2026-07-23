@@ -1,11 +1,19 @@
 import { z } from "zod";
 
 /**
- * Réseaux supportés. Un réseau pilote l'icône et la couleur dans le composant
- * de filtres partagé (calendrier + publications) — jamais un axe de
+ * Réseaux supportés. Un réseau pilote l'icône (logo SVG monochrome) dans le
+ * composant de filtres partagé (calendrier + publications) — jamais un axe de
  * navigation à lui seul.
  */
-export const networkSchema = z.enum(["linkedin", "instagram", "facebook", "x"]);
+export const networkSchema = z.enum([
+  "linkedin",
+  "instagram",
+  "facebook",
+  "x",
+  "tiktok",
+  "threads",
+  "youtube",
+]);
 
 /**
  * Statuts vus par le client. Valeurs alignées sur les slugs `?statut=` déjà
@@ -46,11 +54,25 @@ export const commentSchema = z.object({
  */
 const publicationBaseSchema = z.object({
   id: z.string().min(1),
-  network: networkSchema,
+  /**
+   * Réseaux de diffusion — multi-sélection (≥1). Pré-remplis selon le format
+   * (`DEFAULT_NETWORKS_BY_FORMAT` dans `lib/publications.ts`), puis librement
+   * ajustés par le client. Le filtre par réseau matche par intersection : une
+   * publication ressort si AU MOINS UN de ses réseaux est retenu.
+   */
+  networks: z.array(networkSchema).min(1),
   status: publicationStatusSchema,
   scheduledAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   comments: z.array(commentSchema),
+  /** Post publié en collaboration avec un ou plusieurs comptes externes. */
+  isCollaborative: z.boolean(),
+  /**
+   * Références vers des comptes collaboratifs du cabinet (`collaboration.ts`).
+   * Contrainte : non vide dès que `isCollaborative` est vrai — un post
+   * collaboratif sans partenaire ne veut rien dire (voir le refine plus bas).
+   */
+  collaboratorIds: z.array(z.string()),
 });
 
 /**
@@ -58,7 +80,7 @@ const publicationBaseSchema = z.object({
  * union discriminée sur `format` est la source de vérité que le `switch`
  * de la page de détail devra couvrir de façon exhaustive en Phase 3.
  */
-export const publicationSchema = z.discriminatedUnion("format", [
+const publicationUnionSchema = z.discriminatedUnion("format", [
   publicationBaseSchema.extend({
     format: z.literal("image"),
     caption: z.string().min(1),
@@ -80,3 +102,18 @@ export const publicationSchema = z.discriminatedUnion("format", [
     body: z.string().min(1),
   }),
 ]);
+
+/**
+ * Invariant inter-champs : un post collaboratif doit désigner au moins un
+ * partenaire. Porté par un `superRefine` sur l'union — le discriminant reste
+ * `format`, cette contrainte-ci est transversale à toutes les variantes.
+ */
+export const publicationSchema = publicationUnionSchema.superRefine((publication, ctx) => {
+  if (publication.isCollaborative && publication.collaboratorIds.length === 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["collaboratorIds"],
+      message: "Un post collaboratif doit désigner au moins un compte partenaire.",
+    });
+  }
+});

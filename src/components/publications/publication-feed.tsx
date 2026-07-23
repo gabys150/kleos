@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, MessageSquare } from "lucide-react";
 
-import { NetworkIcon } from "@/components/shared/network-icon";
+import { NetworkStack } from "@/components/shared/network-stack";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatParisDayLabel, formatParisTime, parisDayKey } from "@/lib/datetime";
 import { FORMAT_META, getPublicationExcerpt } from "@/lib/publications";
@@ -80,8 +80,6 @@ function PublicationRow({ publication }: { publication: Publication }) {
       href={`/publications/${publication.id}`}
       className="group flex items-center gap-3 rounded-md border border-border-subtle bg-surface-1 px-4 py-3 transition-colors duration-[--duration-fast] hover:border-border-strong hover:bg-surface-2"
     >
-      <NetworkIcon network={publication.network} />
-
       <FormatIcon
         role="img"
         aria-label={formatLabel}
@@ -92,6 +90,8 @@ function PublicationRow({ publication }: { publication: Publication }) {
       <span className="min-w-0 flex-1 truncate text-sm text-text-secondary transition-colors duration-[--duration-fast] group-hover:text-text-primary">
         {getPublicationExcerpt(publication)}
       </span>
+
+      <NetworkStack networks={publication.networks} className="shrink-0" />
 
       {commentCount > 0 ? (
         <span

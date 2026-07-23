@@ -45,23 +45,20 @@
   --color-danger-muted: rgba(248, 113, 113, 0.12);
 
   /* --- Réseaux — usage STRICTEMENT iconographique ------------------------
-     Teintes ajustées pour être séparables AU PREMIER COUP D'ŒIL dans une
-     liste dense, pas seulement correctes isolément : aux valeurs de marque
-     officielles, LinkedIn (#0A66C2) et Facebook (#1877F2) sont deux bleus
-     voisins que l'œil confond sur une pastille de 16px. On les écarte donc
-     en clarté — LinkedIn vire au marine soutenu, Facebook au bleu vif.
-     Puisque les logos officiels sont déjà remplacés par des monogrammes
-     (Lucide n'en fournit aucun), cet écart reste cohérent avec le parti pris. */
-  --color-network-linkedin: #0a4f96; /* marine soutenu */
-  --color-network-facebook: #3b8aef; /* bleu vif */
+     `NetworkIcon` rend désormais les LOGOS OFFICIELS détourés en SVG, en
+     MONOCHROME `currentColor` : la différenciation se fait par la FORME du
+     logo, plus par la couleur. Ces tokens de teinte de marque ne pilotent
+     donc plus l'icône ; ils restent définis pour un éventuel usage ponctuel
+     (accent au survol, etc.), mais l'icône, elle, hérite de la couleur du
+     texte ambiant. Décision : voir le journal (remplace les pastilles
+     monogrammes colorées). */
+  --color-network-linkedin: #0a4f96;
+  --color-network-facebook: #3b8aef;
   --color-network-instagram: #e1306c;
-  /* X post-rebrand : noir, et non l'ancien bleu Twitter. Sur nos surfaces
-     sombres une pastille noire disparaîtrait — d'où le liseré, réservé à ce
-     seul réseau, qui la détache sans l'éclaircir. */
-  --color-network-x: #17171a;
-  --color-network-x-border: rgba(255, 255, 255, 0.24);
-  --color-network-youtube: #ff0000;
+  --color-network-x: #f4f4f5; /* X post-rebrand : quasi blanc sur fond sombre */
   --color-network-tiktok: #25f4ee;
+  --color-network-threads: #f4f4f5;
+  --color-network-youtube: #ff0000;
 
   /* --- Ombres ------------------------------------------------------------
      Discrètes : en dark mode l'élévation se lit par la surface, pas l'ombre. */

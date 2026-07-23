@@ -63,6 +63,9 @@ export const NETWORKS: readonly Network[] = [
   "instagram",
   "facebook",
   "x",
+  "tiktok",
+  "threads",
+  "youtube",
 ] as const;
 
 export const NETWORK_LABEL: Record<Network, string> = {
@@ -70,6 +73,22 @@ export const NETWORK_LABEL: Record<Network, string> = {
   instagram: "Instagram",
   facebook: "Facebook",
   x: "X",
+  tiktok: "TikTok",
+  threads: "Threads",
+  youtube: "YouTube",
+};
+
+/**
+ * Réseaux pré-cochés selon le format, à la création d'une publication (table
+ * validée avec le client). Ce ne sont que des DÉFAUTS : le client ajuste
+ * ensuite librement la multi-sélection. YouTube n'est dans aucun défaut — il
+ * reste sélectionnable partout, mais pas auto-coché.
+ */
+export const DEFAULT_NETWORKS_BY_FORMAT: Record<PublicationFormat, readonly Network[]> = {
+  video: ["tiktok", "instagram", "facebook"],
+  texte: ["x", "threads"],
+  carousel: ["instagram", "linkedin", "facebook"],
+  image: ["instagram", "facebook", "linkedin", "x"],
 };
 
 export const PUBLICATION_FORMATS: readonly PublicationFormat[] = [

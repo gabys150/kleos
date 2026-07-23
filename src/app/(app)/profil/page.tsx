@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AccountCard } from "@/components/settings/account-card";
+import { CollaborativeAccountsSection } from "@/components/settings/collaborative-accounts";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { ProfessionSelector } from "@/components/knowledge-base/profession-selector";
 import { PageContainer, PageHeader } from "@/components/shared/page-header";
 import { getCurrentMember } from "@/lib/data/account";
+import { listCollaborativeAccounts } from "@/lib/data/collaboration";
 import { getKnowledgeBase } from "@/lib/data/knowledge-base";
 import { planProfessionChange } from "@/lib/knowledge-base";
 import type { ProfessionChangeImpact } from "@/lib/knowledge-base";
@@ -16,9 +18,10 @@ export const metadata: Metadata = { title: "Profil" };
 const PROFESSIONS: readonly Profession[] = ["cgp", "avocat", "autre"] as const;
 
 export default async function ProfilePage() {
-  const [knowledgeBase, member] = await Promise.all([
+  const [knowledgeBase, member, collaborativeAccounts] = await Promise.all([
     getKnowledgeBase(),
     getCurrentMember(),
+    listCollaborativeAccounts(),
   ]);
 
   // L'impact de chaque changement possible est calculé côté serveur : la boîte
@@ -78,6 +81,13 @@ export default async function ProfilePage() {
             <CabinetRow label="Site web" value={identity.websiteUrl} />
             <CabinetRow label="Année de création" value={identity.foundedYear} />
           </dl>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Post collaboratif"
+          description="Les comptes partenaires avec lesquels vous pouvez copublier un contenu."
+        >
+          <CollaborativeAccountsSection accounts={collaborativeAccounts} />
         </SettingsSection>
       </div>
     </PageContainer>

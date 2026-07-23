@@ -17,7 +17,18 @@ import { MOCK_PUBLICATIONS } from "@/lib/mock/publications";
  * Aucun composant ne doit importer `lib/mock/` directement.
  */
 
-const publications: Publication[] = z.array(publicationSchema).parse(MOCK_PUBLICATIONS);
+/**
+ * État sur `globalThis`, jamais une variable de module : les Server Actions et
+ * les Server Components vivent dans deux graphes de modules distincts, si bien
+ * qu'une écriture faite par une action ne serait pas relue par la page. Même
+ * parti pris que les autres domaines mutables.
+ */
+const store = globalThis as typeof globalThis & { __noesisPublications?: Publication[] };
+
+function publicationsStore(): Publication[] {
+  store.__noesisPublications ??= z.array(publicationSchema).parse(MOCK_PUBLICATIONS);
+  return store.__noesisPublications;
+}
 
 export type PublicationFilters = {
   status?: PublicationStatus;
@@ -28,7 +39,12 @@ export type PublicationFilters = {
 
 function matches(publication: Publication, filters: PublicationFilters): boolean {
   if (filters.status && publication.status !== filters.status) return false;
-  if (filters.networks?.length && !filters.networks.includes(publication.network)) {
+  // Intersection : une publication multi-réseaux ressort dès qu'AU MOINS UN
+  // de ses réseaux figure dans le filtre. Un filtre vide ne masque rien.
+  if (
+    filters.networks?.length &&
+    !publication.networks.some((network) => filters.networks?.includes(network))
+  ) {
     return false;
   }
   if (filters.formats?.length && !filters.formats.includes(publication.format)) {
@@ -50,7 +66,7 @@ function compareForStatus(status: PublicationStatus | undefined) {
 export async function listPublications(
   filters: PublicationFilters = {},
 ): Promise<Publication[]> {
-  return publications
+  return publicationsStore()
     .filter((publication) => matches(publication, filters))
     .sort(compareForStatus(filters.status));
 }
@@ -58,7 +74,7 @@ export async function listPublications(
 export async function getPublicationById(
   publicationId: string,
 ): Promise<Publication | null> {
-  return publications.find((publication) => publication.id === publicationId) ?? null;
+  return publicationsStore().find((publication) => publication.id === publicationId) ?? null;
 }
 
 /**
@@ -76,9 +92,37 @@ export async function countPublicationsByStatus(
     "en-revision": 0,
   };
 
-  for (const publication of publications) {
+  for (const publication of publicationsStore()) {
     if (matches(publication, filters)) counts[publication.status] += 1;
   }
 
   return counts;
+}
+
+export type PublicationDiffusion = {
+  networks: Network[];
+  isCollaborative: boolean;
+  collaboratorIds: string[];
+};
+
+/**
+ * Met à jour la diffusion d'une publication (réseaux, post collaboratif). Le
+ * résultat repasse par le schéma complet — l'invariant « post collaboratif ⇒
+ * au moins un partenaire » et le minimum d'un réseau sont donc revérifiés ici,
+ * pas seulement côté client.
+ */
+export async function updatePublicationDiffusion(
+  publicationId: string,
+  diffusion: PublicationDiffusion,
+): Promise<Publication | null> {
+  const publications = publicationsStore();
+  const index = publications.findIndex((publication) => publication.id === publicationId);
+  if (index === -1) return null;
+
+  const current = publications[index];
+  if (!current) return null;
+
+  const next = publicationSchema.parse({ ...current, ...diffusion });
+  publications[index] = next;
+  return next;
 }
