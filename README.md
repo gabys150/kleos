@@ -47,17 +47,23 @@ Trois règles portent toute l'organisation du code :
 3. **`src/styles/tokens.css` est la seule source visuelle.** Aucune valeur
    hexadécimale ailleurs dans le code applicatif.
 
+Un compte pilote plusieurs **espaces de diffusion** (`workspace`) — perso,
+entreprise… — chacun avec ses publications, son calendrier, ses réseaux
+connectés et son fil Échanges ; on bascule via le sélecteur en tête de Sidebar.
+La Base de Connaissance, l'équipe et les notifications restent partagées au
+niveau du compte.
+
 ```
 src/
 ├── app/
 │   ├── (app)/                    # espace authentifié (coquille commune)
 │   │   ├── tableau-de-bord/      # accueil d'orientation
-│   │   ├── publications/         # flux par statut + détail par format
+│   │   ├── publications/         # flux par statut + détail (multi-réseaux, diffusion)
 │   │   ├── calendrier/           # grille mois/semaine (date-fns)
 │   │   ├── base-de-connaissance/ # 8 modules, champs conditionnels par métier
-│   │   ├── echanges/             # fil de discussion global
-│   │   ├── profil/               # compte + profession déclarée
-│   │   └── parametres/           # réseaux, notifications, équipe
+│   │   ├── echanges/             # fil de discussion (par espace)
+│   │   ├── profil/               # compte, profession, comptes collaboratifs
+│   │   └── parametres/           # réseaux connectés, notifications, équipe
 │   └── (auth)/                   # login, mot de passe oublié (statiques)
 ├── components/
 │   ├── ui/                       # shadcn NON MODIFIÉ (réinstallable)
@@ -124,6 +130,9 @@ pnpm clean       # supprime .next et .next-verify
 - ✅ Changement de profession **réversible** (mise de côté, jamais de perte)
 - ✅ Fil « Échanges » avec compteur de non-lus
 - ✅ Profil, Paramètres, équipe à 2 rôles (titulaire / collaborateur)
+- ✅ **Diffusion multi-réseaux** par publication (7 réseaux, logos SVG monochromes)
+- ✅ **Post collaboratif** (Collab natif Instagram/Facebook) + comptes partenaires
+- ✅ **Espaces de diffusion multiples** avec sélecteur, données scopées par espace
 
 **En cours / à câbler** — le back-end :
 
@@ -133,9 +142,14 @@ pnpm clean       # supprime .next et .next-verify
 - ⏳ **Connexions réseaux (Metricool)** : affichage seul, aucun OAuth.
 - ⏳ **Invitation d'équipe** : rôles appliqués, mais invitation non câblée.
 - ⏳ **Persistance des décisions** : validation/révision notifient sans enregistrer.
+- ⏳ **Médias** : cadres placeholder ; aucun visuel réel.
+- ⏳ **Tests, `error.tsx` par route, polish mobile** : à faire.
 
 **Hors périmètre** — le back-office de génération de contenu et son admin, le
 polish mobile (desktop-first), la sur-animation.
+
+> Le détail complet de l'état, du schéma de données, du scope par espace et de
+> la dette est dans **`CLAUDE.md`** (bloc « Reprise de session — handoff »).
 
 ## Conventions
 

@@ -16,29 +16,161 @@ Le portail est une surface de **supervision, validation et paramétrage** —
 
 ## Reprise de session — handoff
 
-*Bloc d'amorçage pour une nouvelle session. Le détail est dans les sections
-plus bas ; ceci en est la carte.*
+*Cette section suffit à comprendre le projet à froid, sans historique de
+commits ni conversation. Le « pourquoi » de chaque choix non trivial est dans
+le **Journal de décisions** (bas du fichier).*
 
 ### État réel du projet
 
-**Six phases livrées, interface complète, vérifiée à l'écran sur données en
-mémoire.** Les 12 routes répondent. `typecheck`, `lint` et `verify` sont verts
-au dernier commit.
+**Front-end terminé, vérifié à l'écran sur données en mémoire.** Les 12 routes
+répondent : 9 pages sous `(app)` (dont 2 dynamiques : `publications/[publicationId]`
+et `base-de-connaissance/[moduleKey]`), 2 pages `(auth)`, et la racine `/` qui
+redirige vers `/tableau-de-bord`. `typecheck`, `lint` et `verify` sont verts au
+dernier commit. **Rien n'est persisté au-delà du processus serveur** (aucun
+back-end).
 
-- **100 %** : coquille (Sidebar/Topbar/⌘K), flux de publications par statut +
-  détail par format, validation/révision, commentaire par publication,
-  calendrier mois/semaine, Base de Connaissance (8 modules + profession
-  réversible), Échanges, Profil, Paramètres, rôles d'équipe.
-- **Il reste le back-end** (rien n'est persisté au-delà du processus serveur) :
-  1. **Supabase + auth** — indissociables, et prérequis de tout le reste.
-     Dériver le SQL des schémas Zod existants (écrits pour ça), RLS par cabinet,
-     puis remplacer le *corps* des fonctions `lib/data/` — leurs signatures ne
-     bougent pas. `/login` est aujourd'hui statique, aucune session.
-  2. **Persistance des décisions** (valider/réviser notifient sans écrire).
-  3. **Metricool** — connexion réseaux et programmation réelle (affichage seul).
-  4. **Invitation d'équipe** (e-mail transactionnel ; permissions déjà en place).
-  5. **Garde-fous MVP** : tests sur `applyProfessionChange` (perte de données =
-     risque client), `error.tsx` par route, passe mobile.
+Livré (100 % côté interface) :
+
+- **Phase 0–1** — socle : Next 15 App Router, tokens/DA dark-only, coquille
+  authentifiée (Sidebar, Topbar collante, palette ⌘K, transitions de page).
+- **Phase 2** — socle de données : schémas Zod, `lib/data/`, composants
+  transverses (`StatusBadge`, `NetworkIcon`, `FilterBar`, skeletons, empty states).
+- **Phase 3** — Publications : flux par statut groupé par jour, détail
+  adaptatif par format (union discriminée), validation / demande de révision,
+  commentaire par publication.
+- **Phase 4** — Calendrier maison (`date-fns`), vues mois/semaine, filtres
+  partagés avec le flux.
+- **Phase 5** — Base de Connaissance : 8 modules, champs conditionnels par
+  profession, changement de profession réversible (mise de côté / restauration),
+  formulaires React Hook Form + `zodResolver`.
+- **Phase 6** — Échanges (fil de discussion), Profil, Paramètres, équipe à
+  deux rôles.
+- **Chantier réseaux multiples** — une publication vise plusieurs réseaux
+  (`networks[]`), enum étendu à 7, `NetworkStack` empilé, logos SVG monochromes.
+- **Chantier post collaboratif** — Collab natif Instagram/Facebook (un post
+  co-attribué à deux comptes) ; comptes partenaires externes.
+- **Chantier espaces de diffusion** — un compte pilote plusieurs « espaces »,
+  bascule via le sélecteur en tête de Sidebar (voir scope ci-dessous).
+
+### Carte du code
+
+```
+src/app/(app)/…      pages : tableau-de-bord · publications[/[id]] · calendrier ·
+                     base-de-connaissance[/[moduleKey]] · echanges · profil · parametres
+src/app/(auth)/…     login · mot-de-passe-oublie (statiques)
+src/app/(app)/**/actions.ts   Server Actions (écritures) — revalident le layout
+src/lib/schemas/     Zod = SOURCE DE VÉRITÉ (une entité par fichier)
+src/lib/types/       z.infer uniquement (aucun type écrit à la main)
+src/lib/data/        SEUL accès données ; signatures Supabase-ready ; état mutable sur globalThis
+src/lib/mock/        fixtures, lues seulement par lib/data/
+src/lib/supabase/    placeholders qui LÈVENT (points d'insertion figés)
+src/lib/{datetime,calendar,publications,knowledge-base,account}.ts   logique pure + méta d'affichage
+src/components/{shared,publications,calendar,knowledge-base,conversation,settings,layout}/
+src/components/ui/   shadcn NON MODIFIÉ
+src/styles/tokens.css   SEULE source visuelle
+```
+
+### Schéma Zod d'ensemble (entités · enums · relations)
+
+Tout est dans `lib/schemas/`. Enums entre parenthèses.
+
+- **workspace** `{ id, name, kind(perso|entreprise|autre) }` — l'« espace ».
+- **account** `{ currentMemberId, members[], workspaces[], currentWorkspaceId }`
+  (+ refine : l'espace actif existe). **teamMember** `{ id, fullName, email,
+  role(titulaire|collaborateur), joinedAt }`.
+- **publication** = union discriminée sur **format**(image|carousel|video|texte),
+  enveloppée d'un `superRefine`. Base : `{ id, workspaceId, networks[]≥1,
+  status(a-valider|programmee|publiee|en-revision), scheduledAt, createdAt,
+  comments[], isCollaborative, collaboratorIds[] }`. Par format : image
+  `{caption, mediaUrl}` · carousel `{caption, mediaUrls[]≥2}` · video `{caption,
+  mediaUrl, thumbnailUrl}` · texte `{body}`. **network**(linkedin|instagram|
+  facebook|x|tiktok|threads|youtube — 7). **comment** `{id, author(client|
+  equipe), body, createdAt}`. Invariant collaboratif : `isCollaborative` ⇒
+  (instagram ou facebook dans `networks`) ET `collaboratorIds` non vide.
+- **collaborativeAccount** `{ id, workspaceId, name, handle,
+  network(instagram|facebook) }` — le Collab n'existe que sur IG/FB.
+- **message** `{ id, workspaceId, author(client|equipe), body, createdAt,
+  readByClient }`.
+- **settings** : **networkConnection** `{ workspaceId, network,
+  status(connecte|expire|non-connecte), accountLabel, lastSyncedAt|null }` ;
+  **notificationPreferences** `{ proposalReady, scheduledReminder, teamMessage,
+  weeklyDigest }`.
+- **knowledgeBase** `{ identity, positioning, audience, voice, expertise,
+  compliance, networks, assets, retiredCompliance }`. **compliance** = union
+  discriminée sur **profession**(cgp|avocat|autre) : champs communs (mentions,
+  interdits, référent) + champs métier (ORIAS/statuts/asso pour cgp ; barreau/
+  spécialisations/RIN pour avocat ; autorité/n° pour autre). **retiredCompliance**
+  `{ cgp?, avocat?, autre? }` archive les champs mis de côté au changement de
+  profession.
+
+**Relations** : `account` 1—* `workspace` (et pointe l'actif). `workspace` 1—*
+`publication` / `networkConnection` / `message` / `collaborativeAccount` (chacun
+porte `workspaceId`). `publication.collaboratorIds` → `collaborativeAccount`
+(mêmes espace + réseaux IG/FB). `knowledgeBase` = **1 par compte** (partagée,
+hors espace). `notificationPreferences` = **par membre**.
+
+### Scope final par domaine (SANS AMBIGUÏTÉ)
+
+| Domaine | Portée | Fonctions `lib/data/` clés |
+|---|---|---|
+| Publications (→ calendrier) | **par espace** | `listPublications`, `countPublicationsByStatus` (scopées) · `getPublicationById` (NON scopé, id unique) · `updatePublicationDiffusion` |
+| Réseaux connectés | **par espace** | `getActiveConnections` |
+| Échanges | **par espace** | `listMessages`, `countUnreadMessages`, `sendClientMessage`, `markConversationAsRead` |
+| Comptes collaboratifs | **par espace** | `listCollaborativeAccounts` (actif) · `listCollaborativeAccountsForWorkspace` (détail) · `getCollaborativeAccountsByIds` (par id) |
+| Base de Connaissance (+ complétude) | **compte (partagé)** | `getKnowledgeBase`, `getModuleCompletions`, `getKnowledgeBaseCompletion`, `updateKnowledgeBaseModule`, `updateProfession` |
+| Équipe / rôles | **compte** | `getAccount`, `getCurrentMember`, `updateMemberName` |
+| Notifications | **membre (perso)** | `getNotifications`, `updateNotificationPreferences` |
+| Espaces (méta) | **compte** | `getWorkspaces`, `getActiveWorkspaceId`, `getActiveWorkspace`, `switchWorkspace` |
+
+Le scoping par espace est **implicite** : les fonctions scopées appellent
+`getActiveWorkspaceId()` et filtrent. Les signatures publiques ne changent pas —
+les appelants ignorent le scope, comme ils ignoreront la RLS Supabase. La
+Sidebar (compteurs `pendingPublications`, `unreadMessages`) suit l'espace
+actif ; la complétude BC, elle, ne bouge pas (compte).
+
+### Dette connue (à jour)
+
+1. **Supabase + authentification** — prérequis de tout le reste. Aucune
+   persistance au-delà du processus ; `/login` est statique, pas de session ni
+   de garde de route ; `getCurrentMember()` lit une fixture.
+2. **Persistance des décisions** — Valider / Demander une révision affichent un
+   toast sans rien écrire.
+3. **Connexions réseaux (Metricool)** — affichage seul (connecté / à
+   reconnecter / non connecté), aucun OAuth ni programmation réelle.
+4. **Invitation d'équipe** — rôles appliqués mais invitation / changement de
+   rôle non câblés (suppose un e-mail transactionnel).
+5. **Médias** — cadres placeholder affichant le chemin de l'asset attendu ;
+   aucun visuel réel (ils viennent du back-office de génération).
+6. **Mobile** — desktop-first assumé, dégradation jusqu'à la tablette non
+   vérifiée.
+7. **Tests** — aucun test automatisé. Vérification manuelle pilotée par CDP.
+   Priorité au câblage : `applyProfessionChange` (perte de données = risque
+   client), invariants de diffusion, scoping par espace.
+8. **`error.tsx` par route** — absent.
+
+### Cible Supabase / RLS multi-espace
+
+L'**espace est une sous-table du compte** ; RLS en **cascade** :
+
+```
+cabinet (= account)
+ ├── members                 (titulaire/collaborateur)         ← niveau compte
+ ├── knowledge_base          (1 par cabinet)                   ← niveau compte (partagé)
+ ├── notification_preferences(1 par membre)                    ← niveau membre
+ └── workspaces              (belongs_to cabinet)
+      ├── publications           (workspace_id FK)             ← par espace
+      ├── network_connections    (workspace_id FK)             ← par espace
+      ├── conversation_messages  (workspace_id FK)             ← par espace
+      └── collaborative_accounts (workspace_id FK)             ← par espace
+```
+
+RLS des tables par espace : `workspace_id IN (SELECT id FROM workspaces WHERE
+cabinet_id IN (cabinets du membre))`. Un membre ne voit que les espaces de son
+cabinet, quel que soit l'espace « actif » côté client. **Tous les membres d'un
+compte voient tous ses espaces** — pas de table `workspace_members` au MVP
+(ajoutable sans casse plus tard). Ce modèle est cohérent avec le **scope final**
+ci-dessus : les quatre domaines par espace portent `workspace_id`, la BC et les
+notifications non.
 
 ### Périmètre d'écriture & invariants
 
@@ -86,16 +218,38 @@ natif de Node (scripts dans le scratchpad de session).
 
 ### Protocole de reprise
 
+**Ordre de lecture pour une session à froid** (rien d'autre n'est nécessaire) :
+
+1. **Ce bloc handoff** — état, carte du code, schéma Zod, scope par domaine,
+   dette, cible Supabase.
+2. **Le reste de ce fichier** : Stack verrouillée · Design tokens · Conventions ·
+   Règles UX non négociables · **Journal de décisions** (le « pourquoi » de
+   chaque choix non trivial, en bas).
+3. **`lib/schemas/`** — la source de vérité des données ; les types en dérivent.
+4. **`lib/data/`** — le seul accès aux données ; ces signatures sont déjà
+   celles qu'aura Supabase. C'est là qu'on branchera le back.
+5. La page / le composant que tu touches (`src/app/(app)/…`, `src/components/…`).
+
+**Démarrage :**
+
 1. `git status` (doit être propre) ; `pnpm install` si besoin.
-2. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu, ou Chrome headless.
+2. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu (ou Chrome headless — cf.
+   « Vérification visuelle »).
 3. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
-4. **Prompt d'amorçage suggéré pour la prochaine étape :**
-   > « Câble Supabase + l'authentification. Dérive le schéma SQL des schémas
-   > Zod de `lib/schemas/`, ajoute une RLS par cabinet, puis remplace le corps
-   > des fonctions de `lib/data/` sans toucher à leurs signatures. Remplace les
-   > placeholders de `lib/supabase/`. Vérifie que les 12 routes répondent et que
-   > la persistance survit à un redémarrage. `typecheck`/`lint`/`verify` verts
-   > avant de conclure. »
+
+**Prochaine étape logique = Supabase + auth** (prérequis de toute la dette).
+Prompt d'amorçage suggéré :
+
+> « Câble Supabase + l'authentification. Dérive le schéma SQL des schémas Zod
+> de `lib/schemas/` en respectant le SCOPE FINAL (cf. handoff) : `publications`,
+> `network_connections`, `conversation_messages`, `collaborative_accounts`
+> portent `workspace_id` ; `knowledge_base` est 1 par cabinet ; les
+> notifications sont par membre. Ajoute la RLS en cascade `workspace_id →
+> cabinet → membre`. Remplace ensuite le corps des fonctions de `lib/data/`
+> sans toucher à leurs signatures ni au scoping implicite (`getActiveWorkspaceId`),
+> et remplace les placeholders de `lib/supabase/`. Vérifie que les 12 routes
+> répondent, que la bascule d'espace reste correcte et que la persistance
+> survit à un redémarrage. `typecheck`/`lint`/`verify` verts avant de conclure. »
 
 ## Commandes
 
@@ -219,11 +373,15 @@ Navigation clavier complète, `:focus-visible` global défini dans `globals.css`
 ## Hors périmètre
 
 - Le **back-office de génération de contenu** et son admin.
-- Le **câblage réel** de Supabase et de l'API Metricool. `lib/supabase/`
-  contient des placeholders qui *lèvent une erreur* si appelés : ils figent les
-  points d'insertion, ils ne simulent pas une connexion.
+- Le **câblage réel** de Supabase, de l'**authentification** et de l'API
+  Metricool. `lib/supabase/` contient des placeholders qui *lèvent une erreur*
+  si appelés : ils figent les points d'insertion, ils ne simulent pas une
+  connexion. `/login` est une maquette statique (aucune session).
 - Le **polish mobile** (desktop-first, dégradation propre jusqu'à la tablette).
 - La **sur-animation**.
+
+*(État détaillé de ce qui reste à faire : voir « Dette connue » dans le bloc
+handoff en haut.)*
 
 ## Journal de décisions
 
@@ -242,7 +400,7 @@ Navigation clavier complète, `:focus-visible` global défini dans `globals.css`
 | 2026-07-22 | Sidebar resserrée de 248px à **216px** pour dégager de la place au calendrier ; libellés conservés (pas d'icônes seules), gouttières réduites en conséquence. |
 | 2026-07-22 | Le statut terminal s'appelle **`en-revision`**, pas « refusée ». Il s'aligne sur le token `--color-status-revision` déjà défini, et traduit la règle produit : un refus s'accompagne toujours d'un motif exploitable pour la régénération, donc rien n'est jamais un cul-de-sac. `--color-danger` reste réservé au **bouton** « Demander une révision », jamais à un badge. |
 | 2026-07-22 | Les slugs de statut sont **la même chaîne partout** — schéma Zod, `?statut=` de l'URL et liens ⌘K. Aucune table de traduction entre couches. |
-| 2026-07-22 | **Icônes de réseaux : monogrammes, pas logos.** Lucide ne fournit aucun logo social hormis `X`. Plutôt que d'ajouter une lib d'icônes de marque au stack verrouillé, les réseaux portent une pastille monogramme (`in`, `IG`, `f`) ; X porte son glyphe. Le contenant est identique dans les quatre cas — c'est lui qui fait lire la série comme un système. |
+| 2026-07-22 | ~~**Icônes de réseaux : monogrammes, pas logos.**~~ *(REMPLACÉ le 2026-07-23 par les logos SVG monochromes — voir plus bas.)* Historique : faute de logos dans Lucide, les réseaux portaient une pastille monogramme (`in`, `IG`, `f`) ; X son glyphe. |
 | 2026-07-22 | **Teintes réseau ajustées pour la séparabilité, pas la fidélité.** Aux valeurs officielles, LinkedIn `#0A66C2` et Facebook `#1877F2` se confondent sur une pastille de 16px en liste dense. Écartés en clarté : LinkedIn marine `#0a4f96`, Facebook vif `#3b8aef`. X passe au noir du rebrand (`#17171a`) avec un liseré — seul réseau à en porter un, sans quoi une pastille noire disparaît sur nos surfaces sombres. |
 | 2026-07-22 | **Fuseau : `Intl`, pas de lib.** Tout le formatage Europe/Paris vit dans `lib/datetime.ts`. `parisWallClockToUtc()` interroge le fuseau à l'instant visé plutôt que de figer un offset : « 8h30 à Paris » vaut `06:30Z` l'été et `07:30Z` l'hiver. Un offset en dur donnerait des horaires justes en juillet et faux en décembre. |
 | 2026-07-22 | **Fixtures : jours relatifs, heures explicites.** Les jours restent relatifs à aujourd'hui pour que la démo vive (« Demain », « Hier »), mais chaque horaire est écrit en clair. Les dériver de l'instant de démarrage donnait à 16 publications la même heure, et un jeu non déterministe qui bougeait à chaque redémarrage. |
