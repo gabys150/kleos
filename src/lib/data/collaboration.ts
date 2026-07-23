@@ -1,25 +1,38 @@
-import { z } from "zod";
-
 import { getActiveWorkspaceId } from "@/lib/data/account";
 import { collaborativeAccountSchema } from "@/lib/schemas/collaboration";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/types.generated";
 import type { CollaborativeAccount } from "@/lib/types/collaboration";
-import { MOCK_COLLABORATIVE_ACCOUNTS } from "@/lib/mock/collaboration";
 
 /**
- * Point de contact unique avec les comptes collaboratifs. PAR ESPACE, comme
- * les réseaux connectés : un partenaire appartient à un espace. En lecture
- * seule pour l'instant — leur gestion suivra le chemin de l'équipe une fois
- * les comptes réels câblés. Validation Zod au chargement.
+ * Point de contact unique avec les comptes collaboratifs. PAR ESPACE, comme les
+ * réseaux connectés. Persisté sur Supabase, validé par Zod à la frontière.
  */
-const accounts: CollaborativeAccount[] = z
-  .array(collaborativeAccountSchema)
-  .parse(MOCK_COLLABORATIVE_ACCOUNTS);
+
+type Row = Database["public"]["Tables"]["collaborative_accounts"]["Row"];
+
+function toCollaborativeAccount(row: Row): CollaborativeAccount {
+  return collaborativeAccountSchema.parse({
+    id: row.id,
+    workspaceId: row.workspace_id,
+    name: row.name,
+    handle: row.handle,
+    network: row.network,
+  });
+}
 
 /** Partenaires d'un espace donné. */
 export async function listCollaborativeAccountsForWorkspace(
   workspaceId: string,
 ): Promise<CollaborativeAccount[]> {
-  return accounts.filter((account) => account.workspaceId === workspaceId);
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("collaborative_accounts")
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .order("id", { ascending: true });
+  if (error) throw new Error(`Comptes collaboratifs : ${error.message}`);
+  return (data ?? []).map(toCollaborativeAccount);
 }
 
 /** Partenaires de l'espace ACTIF (pour Profil). */
@@ -29,15 +42,24 @@ export async function listCollaborativeAccounts(): Promise<CollaborativeAccount[
 }
 
 /**
- * Résout des identifiants en comptes, dans l'ordre reçu ; ignore l'inconnu.
- * Non scopé : sert à afficher les partenaires déjà attachés à une publication
- * (par id), y compris en lecture seule.
+ * Résout des identifiants en comptes, DANS L'ORDRE REÇU ; ignore l'inconnu.
+ * Non scopé : sert à afficher les partenaires déjà attachés à une publication.
  */
 export async function getCollaborativeAccountsByIds(
   ids: readonly string[],
 ): Promise<CollaborativeAccount[]> {
+  if (ids.length === 0) return [];
+
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("collaborative_accounts")
+    .select("*")
+    .in("id", [...ids]);
+  if (error) throw new Error(`Comptes collaboratifs : ${error.message}`);
+
+  const byId = new Map((data ?? []).map((row) => [row.id, row]));
   return ids.flatMap((id) => {
-    const account = accounts.find((entry) => entry.id === id);
-    return account ? [account] : [];
+    const row = byId.get(id);
+    return row ? [toCollaborativeAccount(row)] : [];
   });
 }

@@ -1,34 +1,85 @@
-import { z } from "zod";
-
 import { getActiveWorkspaceId } from "@/lib/data/account";
 import { publicationSchema } from "@/lib/schemas/publication";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/types.generated";
 import type {
   Network,
   Publication,
   PublicationFormat,
   PublicationStatus,
 } from "@/lib/types/publication";
-import { MOCK_PUBLICATIONS } from "@/lib/mock/publications";
 
 /**
- * Point de contact unique avec les données de publication. Signatures déjà
- * conformes à ce qu'appellera Supabase (filtres passés en paramètres, pas
- * appliqués par l'appelant) ; aujourd'hui le corps lit les fixtures et les
- * valide via le schéma Zod, comme le ferait une vraie lecture réseau.
- * Aucun composant ne doit importer `lib/mock/` directement.
+ * Point de contact unique avec les données de publication. Persisté sur
+ * Supabase ; chaque lecture suit le pipeline requête → mapper snake→camel →
+ * `.parse()` du schéma Zod (la base est une entrée non fiable : des
+ * automatisations externes y écriront). Aucune signature ne change ; le scoping
+ * par espace reste IMPLICITE (résolu via `getActiveWorkspaceId`).
  */
 
-/**
- * État sur `globalThis`, jamais une variable de module : les Server Actions et
- * les Server Components vivent dans deux graphes de modules distincts, si bien
- * qu'une écriture faite par une action ne serait pas relue par la page. Même
- * parti pris que les autres domaines mutables.
- */
-const store = globalThis as typeof globalThis & { __noesisPublications?: Publication[] };
+type PublicationRow = Database["public"]["Tables"]["publications"]["Row"];
+type CommentRow = Database["public"]["Tables"]["publication_comments"]["Row"];
+type PublicationRowWithComments = PublicationRow & {
+  publication_comments: CommentRow[];
+};
 
-function publicationsStore(): Publication[] {
-  store.__noesisPublications ??= z.array(publicationSchema).parse(MOCK_PUBLICATIONS);
-  return store.__noesisPublications;
+/** Un seul select à jointure imbriquée — jamais de N+1 sur les commentaires. */
+const SELECT_WITH_COMMENTS = "*, publication_comments(*)" as const;
+
+function mapPublication(row: PublicationRowWithComments): Publication {
+  const comments = [...(row.publication_comments ?? [])]
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+    .map((c) => ({
+      id: c.id,
+      author: c.author,
+      body: c.body,
+      createdAt: new Date(c.created_at).toISOString(),
+    }));
+
+  const base = {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    networks: row.networks,
+    status: row.status,
+    scheduledAt: new Date(row.scheduled_at).toISOString(),
+    createdAt: new Date(row.created_at).toISOString(),
+    comments,
+    isCollaborative: row.is_collaborative,
+    collaboratorIds: row.collaborator_ids,
+  };
+
+  // Le format pilote les champs spécifiques (union discriminée). Le `.parse()`
+  // rejette une ligne mal formée à la frontière plutôt que trois composants plus loin.
+  switch (row.format) {
+    case "image":
+      return publicationSchema.parse({
+        ...base,
+        format: "image",
+        caption: row.caption,
+        mediaUrl: row.media_url,
+      });
+    case "carousel":
+      return publicationSchema.parse({
+        ...base,
+        format: "carousel",
+        caption: row.caption,
+        mediaUrls: row.media_urls,
+      });
+    case "video":
+      return publicationSchema.parse({
+        ...base,
+        format: "video",
+        caption: row.caption,
+        mediaUrl: row.media_url,
+        thumbnailUrl: row.thumbnail_url,
+      });
+    case "texte":
+      return publicationSchema.parse({ ...base, format: "texte", body: row.body });
+    default: {
+      const exhaustive: never = row.format;
+      throw new Error(`Format inconnu : ${String(exhaustive)}`);
+    }
+  }
 }
 
 export type PublicationFilters = {
@@ -38,82 +89,79 @@ export type PublicationFilters = {
   formats?: readonly PublicationFormat[];
 };
 
-function matches(publication: Publication, filters: PublicationFilters): boolean {
-  if (filters.status && publication.status !== filters.status) return false;
-  // Intersection : une publication multi-réseaux ressort dès qu'AU MOINS UN
-  // de ses réseaux figure dans le filtre. Un filtre vide ne masque rien.
-  if (
-    filters.networks?.length &&
-    !publication.networks.some((network) => filters.networks?.includes(network))
-  ) {
-    return false;
-  }
-  if (filters.formats?.length && !filters.formats.includes(publication.format)) {
-    return false;
-  }
-  return true;
-}
-
 /**
- * Les publiées sont une archive : on veut la plus récente en tête. Les autres
- * statuts forment une file de travail : l'échéance la plus proche d'abord.
+ * Publications de l'ESPACE ACTIF, filtrées et triées côté base. Le filtre
+ * réseau est une INTERSECTION (`&&` / `.overlaps`) : une publication ressort dès
+ * qu'un de ses réseaux matche. Les publiées sont une archive (plus récente en
+ * tête) ; les autres statuts une file de travail (échéance la plus proche d'abord).
  */
-function compareForStatus(status: PublicationStatus | undefined) {
-  const direction = status === "publiee" ? -1 : 1;
-  return (a: Publication, b: Publication) =>
-    direction * (Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
-}
-
-/**
- * Publications de l'ESPACE ACTIF. Le scoping par espace est implicite — il
- * n'est pas un filtre de l'appelant mais une frontière : le flux et le
- * calendrier ne montrent jamais que l'espace courant. (Côté Supabase, ce sera
- * la RLS ; ici, on filtre sur `workspaceId`.)
- */
-async function activeWorkspacePublications(): Promise<Publication[]> {
-  const workspaceId = await getActiveWorkspaceId();
-  return publicationsStore().filter((p) => p.workspaceId === workspaceId);
-}
-
 export async function listPublications(
   filters: PublicationFilters = {},
 ): Promise<Publication[]> {
-  return (await activeWorkspacePublications())
-    .filter((publication) => matches(publication, filters))
-    .sort(compareForStatus(filters.status));
+  const workspaceId = await getActiveWorkspaceId();
+  const supabase = getSupabaseServerClient();
+
+  let query = supabase
+    .from("publications")
+    .select(SELECT_WITH_COMMENTS)
+    .eq("workspace_id", workspaceId);
+
+  if (filters.status) query = query.eq("status", filters.status);
+  if (filters.networks?.length) query = query.overlaps("networks", [...filters.networks]);
+  if (filters.formats?.length) query = query.in("format", [...filters.formats]);
+
+  query = query.order("scheduled_at", { ascending: filters.status !== "publiee" });
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Publications : ${error.message}`);
+  return (data ?? []).map(mapPublication);
 }
 
 /**
  * Détail par id. Volontairement NON scopé par espace : l'id est unique, et la
- * page de détail n'est atteinte que par un lien de l'espace courant. Scoper
- * ici fragiliserait les liens profonds sans gain — la RLS Supabase, elle,
- * garantira l'isolement inter-cabinets.
+ * RLS Supabase garantira l'isolement inter-cabinets.
  */
 export async function getPublicationById(
   publicationId: string,
 ): Promise<Publication | null> {
-  return publicationsStore().find((publication) => publication.id === publicationId) ?? null;
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("publications")
+    .select(SELECT_WITH_COMMENTS)
+    .eq("id", publicationId)
+    .maybeSingle();
+  if (error) throw new Error(`Publication : ${error.message}`);
+  return data ? mapPublication(data) : null;
 }
 
 /**
- * Compteurs par statut, alimentant les onglets et la pastille de la Sidebar.
- * Les filtres réseau/format s'appliquent aussi aux compteurs : un onglet doit
- * annoncer ce que l'utilisateur trouvera réellement en cliquant.
+ * Compteurs par statut (onglets + pastille Sidebar). Les filtres réseau/format
+ * s'appliquent aussi : un onglet annonce ce qu'on trouvera en cliquant.
  */
 export async function countPublicationsByStatus(
   filters: Omit<PublicationFilters, "status"> = {},
 ): Promise<Record<PublicationStatus, number>> {
+  const workspaceId = await getActiveWorkspaceId();
+  const supabase = getSupabaseServerClient();
+
+  let query = supabase
+    .from("publications")
+    .select("status")
+    .eq("workspace_id", workspaceId);
+
+  if (filters.networks?.length) query = query.overlaps("networks", [...filters.networks]);
+  if (filters.formats?.length) query = query.in("format", [...filters.formats]);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Compteurs : ${error.message}`);
+
   const counts: Record<PublicationStatus, number> = {
     "a-valider": 0,
     programmee: 0,
     publiee: 0,
     "en-revision": 0,
   };
-
-  for (const publication of await activeWorkspacePublications()) {
-    if (matches(publication, filters)) counts[publication.status] += 1;
-  }
-
+  for (const row of data ?? []) counts[row.status] += 1;
   return counts;
 }
 
@@ -124,23 +172,71 @@ export type PublicationDiffusion = {
 };
 
 /**
- * Met à jour la diffusion d'une publication (réseaux, post collaboratif). Le
- * résultat repasse par le schéma complet — l'invariant « post collaboratif ⇒
- * au moins un partenaire » et le minimum d'un réseau sont donc revérifiés ici,
- * pas seulement côté client.
+ * Met à jour la diffusion (réseaux, post collaboratif) — UPDATE d'une seule
+ * ligne, donc atomique. Les invariants (collaboratif ⇒ IG/FB + ≥1 partenaire ;
+ * partenaires du même espace) sont revérifiés PAR LA BASE (CHECK + trigger) :
+ * une écriture invalide échoue ici. Le résultat repasse par le schéma Zod.
  */
 export async function updatePublicationDiffusion(
   publicationId: string,
   diffusion: PublicationDiffusion,
 ): Promise<Publication | null> {
-  const publications = publicationsStore();
-  const index = publications.findIndex((publication) => publication.id === publicationId);
-  if (index === -1) return null;
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("publications")
+    .update({
+      networks: diffusion.networks,
+      is_collaborative: diffusion.isCollaborative,
+      collaborator_ids: diffusion.collaboratorIds,
+    })
+    .eq("id", publicationId)
+    .select(SELECT_WITH_COMMENTS)
+    .maybeSingle();
+  if (error) throw new Error(`Diffusion : ${error.message}`);
+  return data ? mapPublication(data) : null;
+}
 
-  const current = publications[index];
-  if (!current) return null;
+export type PublicationDecision = "valider" | "revision";
 
-  const next = publicationSchema.parse({ ...current, ...diffusion });
-  publications[index] = next;
-  return next;
+/**
+ * Décision client sur une publication à valider. Passe par le RPC
+ * transactionnel `decide_publication` : « valider » → programmée ; « revision »
+ * → en révision + commentaire du motif, atomiquement. Le motif est obligatoire
+ * pour une révision (revérifié côté base).
+ */
+export async function decidePublication(
+  publicationId: string,
+  decision: PublicationDecision,
+  reason?: string,
+): Promise<Publication | null> {
+  const supabase = getSupabaseServerClient();
+  const { error } = await supabase.rpc("decide_publication", {
+    p_publication_id: publicationId,
+    p_action: decision,
+    p_reason: reason ?? undefined,
+  });
+  if (error) throw new Error(`Décision : ${error.message}`);
+  return getPublicationById(publicationId);
+}
+
+/**
+ * Ajoute un commentaire client à une publication (surface distincte de la
+ * décision : commenter n'est pas décider). Ignoré si le corps est vide.
+ */
+export async function addPublicationComment(
+  publicationId: string,
+  body: string,
+): Promise<Publication | null> {
+  const trimmed = body.trim();
+  if (trimmed.length === 0) return getPublicationById(publicationId);
+
+  const supabase = getSupabaseServerClient();
+  const { error } = await supabase.from("publication_comments").insert({
+    publication_id: publicationId,
+    author: "client",
+    body: trimmed,
+    created_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Commentaire : ${error.message}`);
+  return getPublicationById(publicationId);
 }
