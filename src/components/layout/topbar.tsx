@@ -1,9 +1,11 @@
 "use client";
 
+import { useTransition } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { LogOut, Search, UserRound } from "lucide-react";
 
+import { signOutAction } from "@/app/(auth)/actions";
 import {
   Avatar,
   AvatarFallback,
@@ -18,8 +20,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getPageTitle } from "@/lib/navigation";
 import { useUiStore } from "@/lib/stores/ui";
+import type { TeamMember } from "@/lib/types/account";
 
-export function Topbar() {
+export function Topbar({ member }: { member: TeamMember }) {
   const pathname = usePathname();
   const openCommandMenu = useUiStore((state) => state.setCommandMenuOpen);
 
@@ -42,13 +45,28 @@ export function Topbar() {
           </kbd>
         </button>
 
-        <AccountMenu />
+        <AccountMenu member={member} />
       </div>
     </header>
   );
 }
 
-function AccountMenu() {
+function initials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  const first = parts[0]?.[0] ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
+  return (first + last).toUpperCase();
+}
+
+function AccountMenu({ member }: { member: TeamMember }) {
+  const [isPending, startTransition] = useTransition();
+
+  function onSignOut() {
+    startTransition(async () => {
+      await signOutAction();
+    });
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -58,9 +76,8 @@ function AccountMenu() {
           className="rounded-full transition-opacity duration-[--duration-fast] hover:opacity-80"
         >
           <Avatar className="size-8">
-            {/* Placeholder Phase 1 : remplacé par le Profile en Phase 6. */}
             <AvatarFallback className="bg-surface-3 text-xs text-text-secondary">
-              CM
+              {initials(member.fullName)}
             </AvatarFallback>
           </Avatar>
         </button>
@@ -68,10 +85,8 @@ function AccountMenu() {
 
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="font-normal">
-          <span className="block text-sm text-text-primary">Cabinet Martin</span>
-          <span className="block text-xs text-text-muted">
-            contact@cabinet-martin.fr
-          </span>
+          <span className="block text-sm text-text-primary">{member.fullName}</span>
+          <span className="block text-xs text-text-muted">{member.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
@@ -81,11 +96,9 @@ function AccountMenu() {
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/login">
-            <LogOut aria-hidden strokeWidth={1.5} />
-            Se déconnecter
-          </Link>
+        <DropdownMenuItem onSelect={onSignOut} disabled={isPending}>
+          <LogOut aria-hidden strokeWidth={1.5} />
+          {isPending ? "Déconnexion…" : "Se déconnecter"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
