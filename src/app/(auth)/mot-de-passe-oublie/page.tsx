@@ -2,9 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 
 export const metadata: Metadata = { title: "Mot de passe oublié" };
 
@@ -20,22 +18,7 @@ export default function ForgotPasswordPage() {
         </p>
       </div>
 
-      <form className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="email">Adresse e-mail</Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="vous@cabinet.fr"
-          />
-        </div>
-
-        <Button type="submit" className="w-full">
-          Envoyer le lien
-        </Button>
-      </form>
+      <ForgotPasswordForm />
 
       <Link
         href="/login"
