@@ -10,11 +10,11 @@ import type { Workspace } from "@/lib/types/workspace";
 /**
  * Point de contact unique avec le compte et l'équipe.
  *
- * Persisté sur Supabase. Le portail tourne en service_role (RLS contournée)
- * tant que l'auth n'est pas câblée ; l'identité du « membre connecté » vient
- * donc d'une COUTURE d'environnement documentée : `NOESIS_CURRENT_MEMBER_ID`.
- * C'est le seul point d'entrée de l'utilisateur courant — il sera remplacé par
- * la session Supabase à la tranche auth, sans changer ces signatures.
+ * Persisté sur Supabase, sous la **session de l'utilisateur connecté** — le
+ * client (`lib/supabase/server.ts`) porte son JWT, la RLS s'applique donc
+ * réellement. L'identité du « membre connecté » se résout via `auth.getUser()`
+ * (le cookie de session) puis un lookup sur `members.auth_user_id` — plus de
+ * couture d'environnement.
  *
  * `active_workspace_id` vit sur le membre (préférence PAR MEMBRE) : deux membres
  * d'un même cabinet consultent des espaces différents sans collision.
@@ -37,37 +37,34 @@ function toWorkspace(row: WorkspaceRow): Workspace {
   return workspaceSchema.parse({ id: row.id, name: row.name, kind: row.kind });
 }
 
-/** Ligne brute du membre courant. Non mémoïsé — utilisé par les écritures. */
+/**
+ * Ligne brute du membre courant, résolue depuis la session. Non mémoïsé —
+ * utilisé par les écritures qui veulent une lecture fraîche.
+ */
 async function resolveCurrentMemberRow(): Promise<MemberRow> {
-  const supabase = getSupabaseServerClient();
-  const envId = process.env.NOESIS_CURRENT_MEMBER_ID;
+  const supabase = await getSupabaseServerClient();
 
-  if (envId) {
-    const { data } = await supabase
-      .from("members")
-      .select("*")
-      .eq("id", envId)
-      .maybeSingle();
-    if (data) return data;
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    throw new Error("Aucune session active : l'utilisateur doit être connecté.");
   }
 
-  // Repli : le membre le plus ancien (déterministe). Couvre un env absent ou un
-  // identifiant obsolète.
   const { data, error } = await supabase
     .from("members")
     .select("*")
-    .order("joined_at", { ascending: true })
-    .limit(1);
+    .eq("auth_user_id", user.id)
+    .maybeSingle();
   if (error) throw new Error(`Lecture du membre courant : ${error.message}`);
-
-  const member = data?.[0];
-  if (!member) {
+  if (!data) {
     throw new Error(
-      "Aucun membre en base. Exécutez le seed (pnpm seed) ou vérifiez " +
-        "NOESIS_CURRENT_MEMBER_ID.",
+      `Aucun membre lié à cet utilisateur (auth_user_id=${user.id}). ` +
+        "Le compte auth existe mais n'est pas rattaché à un membre du cabinet.",
     );
   }
-  return member;
+
+  return data;
 }
 
 /** Membre courant, mémoïsé par requête (dédup des lectures). */
@@ -75,7 +72,7 @@ const getCurrentMemberRow = cache(resolveCurrentMemberRow);
 
 /** Assemble l'objet Account à partir d'une ligne membre (deux requêtes parallèles). */
 async function buildAccount(member: MemberRow): Promise<Account> {
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   const [membersRes, workspacesRes] = await Promise.all([
     supabase
@@ -127,7 +124,7 @@ export async function getCurrentCabinetId(): Promise<string> {
 
 export async function getWorkspaces(): Promise<Workspace[]> {
   const member = await getCurrentMemberRow();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("workspaces")
     .select("*")
@@ -139,15 +136,14 @@ export async function getWorkspaces(): Promise<Workspace[]> {
 
 /**
  * Identifiant de l'espace actif. C'est LA fonction que consultent les autres
- * domaines (publications, Échanges, connexions) pour se scoper. Elle lira la
- * session Supabase à la tranche auth ; aujourd'hui, la préférence du membre.
+ * domaines (publications, Échanges, connexions) pour se scoper.
  */
 export async function getActiveWorkspaceId(): Promise<string> {
   const member = await getCurrentMemberRow();
   if (member.active_workspace_id) return member.active_workspace_id;
 
   // Repli : le premier espace du cabinet (active_workspace_id peut être NULL).
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data } = await supabase
     .from("workspaces")
     .select("id")
@@ -161,7 +157,7 @@ export async function getActiveWorkspaceId(): Promise<string> {
 
 export async function getActiveWorkspace(): Promise<Workspace> {
   const id = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("workspaces")
     .select("*")
@@ -179,7 +175,7 @@ export async function getActiveWorkspace(): Promise<Workspace> {
  */
 export async function switchWorkspace(workspaceId: string): Promise<Account> {
   const member = await getCurrentMemberRow();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   const { data: workspace } = await supabase
     .from("workspaces")
@@ -207,7 +203,7 @@ export async function updateMemberName(
   if (trimmed.length === 0) return getAccount();
 
   const current = await getCurrentMemberRow();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   // Scoped au cabinet du membre courant : on ne renomme jamais un membre
   // d'un autre cabinet.

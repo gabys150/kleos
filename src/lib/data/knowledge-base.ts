@@ -37,7 +37,7 @@ function toKnowledgeBase(row: KnowledgeBaseRow): KnowledgeBase {
 
 async function readKnowledgeBaseRow(): Promise<KnowledgeBaseRow> {
   const cabinetId = await getCurrentCabinetId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("knowledge_base")
     .select("*")
@@ -139,7 +139,7 @@ export async function updateKnowledgeBaseModule(
   }
 
   const cabinetId = await getCurrentCabinetId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase
     .from("knowledge_base")
     .update(patch)
@@ -160,7 +160,7 @@ export async function updateProfession(target: Profession): Promise<KnowledgeBas
   const next = knowledgeBaseSchema.parse(applyProfessionChange(current, target));
 
   const cabinetId = await getCurrentCabinetId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase
     .from("knowledge_base")
     .update({

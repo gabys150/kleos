@@ -25,7 +25,7 @@ function toCollaborativeAccount(row: Row): CollaborativeAccount {
 export async function listCollaborativeAccountsForWorkspace(
   workspaceId: string,
 ): Promise<CollaborativeAccount[]> {
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("collaborative_accounts")
     .select("*")
@@ -50,7 +50,7 @@ export async function getCollaborativeAccountsByIds(
 ): Promise<CollaborativeAccount[]> {
   if (ids.length === 0) return [];
 
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("collaborative_accounts")
     .select("*")

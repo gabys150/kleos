@@ -99,7 +99,7 @@ export async function listPublications(
   filters: PublicationFilters = {},
 ): Promise<Publication[]> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   let query = supabase
     .from("publications")
@@ -124,7 +124,7 @@ export async function listPublications(
 export async function getPublicationById(
   publicationId: string,
 ): Promise<Publication | null> {
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("publications")
     .select(SELECT_WITH_COMMENTS)
@@ -142,7 +142,7 @@ export async function countPublicationsByStatus(
   filters: Omit<PublicationFilters, "status"> = {},
 ): Promise<Record<PublicationStatus, number>> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   let query = supabase
     .from("publications")
@@ -181,7 +181,7 @@ export async function updatePublicationDiffusion(
   publicationId: string,
   diffusion: PublicationDiffusion,
 ): Promise<Publication | null> {
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("publications")
     .update({
@@ -209,7 +209,7 @@ export async function decidePublication(
   decision: PublicationDecision,
   reason?: string,
 ): Promise<Publication | null> {
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase.rpc("decide_publication", {
     p_publication_id: publicationId,
     p_action: decision,
@@ -230,7 +230,7 @@ export async function addPublicationComment(
   const trimmed = body.trim();
   if (trimmed.length === 0) return getPublicationById(publicationId);
 
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase.from("publication_comments").insert({
     publication_id: publicationId,
     author: "client",

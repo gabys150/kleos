@@ -53,7 +53,7 @@ const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
 /** Connexions réseaux de l'espace actif. */
 export async function getActiveConnections(): Promise<NetworkConnection[]> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("network_connections")
     .select("*")
@@ -65,7 +65,7 @@ export async function getActiveConnections(): Promise<NetworkConnection[]> {
 
 export async function getNotifications(): Promise<NotificationPreferences> {
   const member = await getCurrentMember();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("notification_preferences")
     .select("*")
@@ -86,7 +86,7 @@ export async function updateNotificationPreferences(
 ): Promise<NotificationPreferences> {
   const next = notificationPreferencesSchema.parse(preferences);
   const member = await getCurrentMember();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
 
   const { error } = await supabase.from("notification_preferences").upsert({
     member_id: member.id,

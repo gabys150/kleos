@@ -26,7 +26,7 @@ function toMessage(row: Row): Message {
 /** Fil de l'ESPACE ACTIF, du plus ancien au plus récent. */
 export async function listMessages(): Promise<Message[]> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("conversation_messages")
     .select("*")
@@ -42,7 +42,7 @@ export async function listMessages(): Promise<Message[]> {
  */
 export async function countUnreadMessages(): Promise<number> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { count, error } = await supabase
     .from("conversation_messages")
     .select("*", { count: "exact", head: true })
@@ -58,7 +58,7 @@ export async function sendClientMessage(body: string): Promise<Message[]> {
   if (trimmed.length === 0) return listMessages();
 
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase.from("conversation_messages").insert({
     workspace_id: workspaceId,
     author: "client",
@@ -78,7 +78,7 @@ export async function sendClientMessage(body: string): Promise<Message[]> {
  */
 export async function markConversationAsRead(): Promise<Message[]> {
   const workspaceId = await getActiveWorkspaceId();
-  const supabase = getSupabaseServerClient();
+  const supabase = await getSupabaseServerClient();
   const { error } = await supabase
     .from("conversation_messages")
     .update({ read_by_client: true })
