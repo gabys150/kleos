@@ -177,6 +177,11 @@ réelle**, données survivant au redémarrage :
 **Hors périmètre** — le back-office de génération de contenu et son admin, le
 polish mobile (desktop-first), la sur-animation.
 
+**Prochain grand chantier : l'intégration Metricool (OAuth, diffusion réelle)
+et les webhooks n8n** (le schéma `ops` et les colonnes `source_idea_ref` /
+`generation_metadata` de `publications` sont déjà réservés pour ça — voir
+CLAUDE.md).
+
 > Le détail complet de l'état, du schéma de données, du scope par espace et de
 > la dette est dans **`CLAUDE.md`** (bloc « Reprise de session — handoff »).
 

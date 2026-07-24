@@ -44,12 +44,28 @@ les routes `(app)` : sans session → redirection `/login` ; connecté sur
 **Prérequis pour lancer l'app** : `NEXT_PUBLIC_SUPABASE_URL` +
 `NEXT_PUBLIC_SUPABASE_ANON_KEY` + `NEXT_PUBLIC_SITE_URL` dans `.env.local`
 (voir `.env.example`). `SUPABASE_SERVICE_ROLE_KEY` reste nécessaire pour le
-seed et les scripts d'administration (**plus pour l'app elle-même**). Comptes
-de démonstration : `claire.martin@cabinet-martin.fr` (titulaire) et
-`thomas.rey@cabinet-martin.fr` (collaborateur), mot de passe
-`NoesisDemo2026!` (fictif, documenté dans `scripts/link-demo-auth-users.ts` —
-relancer ce script après un `pnpm seed` si la base est repartie de zéro, les
-comptes `auth.users` ne sont pas recréés par le seed).
+seed et les scripts d'administration (**plus pour l'app elle-même**).
+
+**Méthode d'authentification : e-mail + mot de passe**, pas de lien magique ni
+d'OTP — les comptes sont créés par l'équipe Noesis (pas d'inscription
+publique), un mot de passe n'exige pas de dépendance à la délivrabilité
+e-mail pour CHAQUE connexion, seulement pour la réinitialisation (« Journal
+de décisions », 2026-07-24).
+
+**Comptes de démonstration** (contournent volontairement la configuration
+SMTP de production à ce stade — la réinitialisation par e-mail utilise le
+service par défaut de Supabase, non fiable pour un usage répété, donc les
+identifiants ci-dessous évitent d'en dépendre pour piloter l'app) :
+
+| Compte | Rôle | Mot de passe |
+|---|---|---|
+| `claire.martin@cabinet-martin.fr` | titulaire | `NoesisDemo2026!` |
+| `thomas.rey@cabinet-martin.fr` | collaborateur | `NoesisDemo2026!` |
+
+Fictifs (cabinet de démonstration déjà public dans `lib/mock/`), documentés
+dans `scripts/link-demo-auth-users.ts`. Relancer ce script après un
+`pnpm seed` si la base est repartie de zéro : les comptes `auth.users` ne
+sont pas recréés par le seed lui-même.
 
 Livré (100 % côté interface) :
 
@@ -73,6 +89,18 @@ Livré (100 % côté interface) :
   co-attribué à deux comptes) ; comptes partenaires externes.
 - **Chantier espaces de diffusion** — un compte pilote plusieurs « espaces »,
   bascule via le sélecteur en tête de Sidebar (voir scope ci-dessous).
+- **Chantier base de données Supabase — TERMINÉ ET VALIDÉ.** Schéma SQL dérivé
+  des schémas Zod (`supabase/migrations/`), RLS en cascade `workspace →
+  cabinet → membre`, RPC transactionnel `decide_publication`, seed idempotent
+  (`pnpm seed`). Les 6 domaines de `lib/data/` parlent tous à Supabase ; plus
+  aucun état en mémoire. Persistance vérifiée : une décision validée survit à
+  un redémarrage complet du serveur.
+- **Chantier authentification — TERMINÉ ET VALIDÉ.** Connexion **e-mail + mot
+  de passe** (`@supabase/ssr`), session par cookies, garde de route en
+  middleware, déconnexion, réinitialisation de mot de passe. La RLS ci-dessus
+  est désormais la ligne de défense **active** (plus de `service_role` côté
+  application). Deux comptes de démonstration contournent la configuration
+  SMTP de production (voir « Prérequis » ci-dessous).
 
 ### Carte du code
 
@@ -332,20 +360,44 @@ de session).
    « Vérification visuelle ») — se connecter d'abord via `/login`.
 4. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
 
-**Prochaine étape logique = câbler un client Supabase navigateur réel**
-(`lib/supabase/client.ts`, encore un placeholder) pour le temps réel — fil
-Échanges en priorité — et le flow d'invitation d'équipe (création de compte +
-e-mail transactionnel, en s'inspirant de `scripts/link-demo-auth-users.ts`).
+**Prochain grand chantier = l'intégration Metricool et les webhooks n8n.**
+Supabase et l'authentification sont clos ; ce qui reste est la connexion aux
+systèmes externes qui alimentent réellement le portail en contenu et en
+diffusion. Deux fils, déjà préparés par les chantiers précédents mais non
+câblés :
+
+- **Metricool (OAuth + diffusion réelle)** — `network_connections` est
+  aujourd'hui un **affichage lecture seule** (connecté / à reconnecter / non
+  connecté) ; le bouton « Connecter » n'existe pas volontairement (mentir sur
+  une connexion serait pire que l'assumer, cf. Journal 2026-07-22). Câbler
+  Metricool = un flow OAuth par réseau, l'écriture réelle du statut de
+  connexion, et la programmation effective d'une publication `programmee`.
+- **Webhooks n8n (back-office de génération)** — le schéma `ops` existe déjà,
+  **vide et réservé** (`supabase/migrations/20260723232750_03_ops_schema.sql`),
+  et `public.publications` porte déjà deux accroches nullables pour ça :
+  `source_idea_ref` et `generation_metadata` (jsonb). n8n écrira directement
+  dans `public.publications` — **hors Zod**, d'où les invariants encodés EN
+  BASE (CHECK par format, `networks ≥ 1`, invariant collaboratif) et le
+  `.parse()` systématique à la lecture dans `lib/data/publications.ts` :
+  une ligne mal formée doit échouer à la frontière, pas trois composants plus
+  loin. Câbler ce chantier = définir le contrat du webhook entrant (quelle
+  route, quelle authentification — probablement une clé de service dédiée,
+  pas `service_role`), et la façon dont n8n obtient l'espace/cabinet cible.
+
 Prompt d'amorçage suggéré :
 
-> « Câble le temps réel sur le fil Échanges. Remplace le placeholder de
-> `lib/supabase/client.ts` par un vrai client navigateur (`@supabase/ssr`,
-> `createBrowserClient`), abonne-toi aux nouveaux messages via Supabase
-> Realtime (RLS déjà active, donc déjà scopée par espace), et fais
-> disparaître le `router.refresh()` manuel de `sendMessageAction` /
-> `markAsReadAction` au profit d'une mise à jour poussée. Vérifie que deux
-> onglets connectés au même espace se synchronisent sans rechargement.
-> `typecheck`/`lint`/`verify` verts avant de conclure. »
+> « Câble l'intégration Metricool et les webhooks n8n. Pour Metricool : ajoute
+> le flow OAuth par réseau (`network_connections`), fais passer le statut de
+> `non-connecte` à `connecte` réellement, et branche la programmation d'une
+> publication `programmee` sur l'API Metricool. Pour n8n : conçois le contrat
+> du webhook entrant qui écrit dans `public.publications` (schéma `ops`
+> toujours vide et réservé — n8n ne doit rien créer dans `public` directement,
+> passer par une fonction/RPC qui revalide), utilise `source_idea_ref` et
+> `generation_metadata` pour la traçabilité, et vérifie que les invariants déjà
+> encodés en base (CHECK, trigger collaborateurs) rejettent bien une charge
+> malformée. N'oublie pas `lib/supabase/client.ts` (navigateur), toujours un
+> placeholder : le temps réel sur Échanges reste un chantier séparé, à ne pas
+> mélanger à celui-ci. `typecheck`/`lint`/`verify` verts avant de conclure. »
 
 ## Commandes
 
