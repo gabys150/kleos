@@ -64,7 +64,7 @@ src/
 │   │   ├── echanges/             # fil de discussion (par espace)
 │   │   ├── profil/               # compte, profession, comptes collaboratifs
 │   │   └── parametres/           # réseaux connectés, notifications, équipe
-│   └── (auth)/                   # login, mot de passe oublié (statiques)
+│   └── (auth)/                   # login, mot de passe oublié[/nouveau] (session Supabase réelle)
 ├── components/
 │   ├── ui/                       # shadcn NON MODIFIÉ (réinstallable)
 │   ├── shared/                   # StatusBadge, NetworkIcon, FilterBar, EmptyState…
@@ -75,7 +75,7 @@ src/
 │   ├── types/                    # z.infer uniquement
 │   ├── data/                     # SEUL accès données (signatures Supabase-ready)
 │   ├── mock/                     # fixtures, lues seulement par lib/data/
-│   ├── supabase/                 # placeholders qui LÈVENT (points d'insertion figés)
+│   ├── supabase/                 # server.ts = client lié à la session (RLS active) ; client.ts = placeholder (Realtime)
 │   ├── datetime.ts               # tout le formatage Europe/Paris (Intl)
 │   ├── calendar.ts               # dates calendaires pures, insensibles au fuseau
 │   └── query/keys.ts             # clés TanStack Query centralisées
@@ -97,18 +97,26 @@ corepack enable pnpm
 pnpm install
 ```
 
-Les données sont persistées sur **Supabase**. Copier `.env.example` vers
-`.env.local` et renseigner les variables — en particulier
-`SUPABASE_SERVICE_ROLE_KEY` (secrète, à récupérer dans le dashboard : Project
-Settings → API). Sans elle, l'app lève au rendu. Puis peupler la base de
-démonstration :
+Les données sont persistées sur **Supabase**, derrière une **authentification
+réelle**. Copier `.env.example` vers `.env.local` et renseigner
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`NEXT_PUBLIC_SITE_URL` — sans elles, l'app lève au rendu. Puis peupler la base
+de démonstration et lier les comptes de connexion :
 
 ```bash
 pnpm seed        # insère les fixtures (idempotent)
+node --env-file=.env.local --import tsx scripts/link-demo-auth-users.ts
 ```
 
-L'**authentification** et l'API Metricool ne sont pas encore câblées (voir
-« État des fonctionnalités »).
+`SUPABASE_SERVICE_ROLE_KEY` (secrète, dashboard → Project Settings → API) est
+requise pour ces deux scripts, mais **pas pour l'app elle-même** (elle tourne
+sous la session de l'utilisateur connecté, RLS active).
+
+Se connecter avec `claire.martin@cabinet-martin.fr` / `NoesisDemo2026!`
+(titulaire) ou `thomas.rey@cabinet-martin.fr` / `NoesisDemo2026!`
+(collaborateur) — comptes fictifs, cabinet de démonstration.
+
+L'API Metricool n'est pas encore câblée (voir « État des fonctionnalités »).
 
 ## Commandes
 
@@ -129,13 +137,17 @@ pnpm clean       # supprime .next et .next-verify
 
 ## État des fonctionnalités
 
-**Validé** — interface complète + **back-end Supabase persistant**, données
-survivant au redémarrage :
+**Validé** — interface complète + **back-end Supabase persistant** + **authentification
+réelle**, données survivant au redémarrage :
 
 - ✅ **Persistance Supabase** : schéma dérivé des schémas Zod, RLS en cascade
-  `workspace → cabinet → membre` (posée + prouvée par test d'isolement), RPC
-  transactionnel pour la décision. Seed idempotent (`pnpm seed`).
-- ✅ Coquille authentifiée : Sidebar, Topbar, palette ⌘K, transitions
+  `workspace → cabinet → membre` (posée, prouvée par test d'isolement, et
+  **active** — plus de `service_role` côté application), RPC transactionnel
+  pour la décision. Seed idempotent (`pnpm seed`).
+- ✅ **Authentification** : connexion e-mail + mot de passe, session
+  (`@supabase/ssr`), garde de route (middleware), déconnexion, réinitialisation
+  de mot de passe. Identité résolue via la session (`auth.uid()`).
+- ✅ Coquille authentifiée : Sidebar, Topbar (membre réel), palette ⌘K, transitions
 - ✅ Flux de publications par statut + détail adaptatif par format
 - ✅ **Validation / demande de révision persistées** (motif obligatoire au refus,
   attaché en commentaire)
@@ -151,13 +163,14 @@ survivant au redémarrage :
 
 **En cours / à câbler** :
 
-- ⏳ **Authentification** : `/login` est statique, aucune session ni garde de
-  route. Le portail tourne en `service_role` (contourne la RLS) ; l'identité
-  vient de `NOESIS_CURRENT_MEMBER_ID`. La RLS est prête à devenir la défense
-  active dès que la session sera branchée.
 - ⏳ **Connexions réseaux (Metricool)** : affichage seul, aucun OAuth.
-- ⏳ **Invitation d'équipe** : rôles appliqués, mais invitation non câblée.
-- ⏳ **Temps réel** : `lib/supabase/client.ts` (navigateur) reste un placeholder.
+- ⏳ **Invitation d'équipe** : rôles appliqués, mais invitation (création de
+  compte + e-mail transactionnel) non câblée côté UI — la mécanique existe
+  (`scripts/link-demo-auth-users.ts`, API Admin Supabase), pas encore le flow.
+- ⏳ **Temps réel** : `lib/supabase/client.ts` (navigateur) reste un placeholder ;
+  le fil Échanges se rafraîchit via `router.refresh()`, pas Realtime.
+- ⏳ **E-mail transactionnel** : la réinitialisation de mot de passe passe par
+  le service par défaut de Supabase (suffisant en démo, pas en production).
 - ⏳ **Médias** : cadres placeholder ; aucun visuel réel.
 - ⏳ **Tests automatisés, `error.tsx` par route, polish mobile** : à faire.
 

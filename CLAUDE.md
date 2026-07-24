@@ -22,26 +22,34 @@ le **Journal de décisions** (bas du fichier).*
 
 ### État réel du projet
 
-**Front-end terminé ET back-end Supabase câblé.** Les 12 routes répondent sur
-des **données réelles persistées** : les 9 pages sous `(app)` sont désormais en
-rendu **dynamique** (elles dépendent de données par requête), 2 pages `(auth)`
-restent statiques, et la racine `/` redirige vers `/tableau-de-bord`.
-`typecheck`, `lint` et `verify` sont verts au dernier commit. **La persistance
-survit à un redémarrage du serveur** : la base Postgres est le magasin, plus
-aucun état en mémoire (`globalThis` supprimé).
+**Front-end terminé, back-end Supabase câblé, authentification câblée.** Les
+**14 routes** répondent sur des **données réelles persistées**, derrière une
+**vraie session** : les 9 pages sous `(app)` sont en rendu **dynamique**
+(données par requête), 4 pages `(auth)` (dont la nouvelle
+`/mot-de-passe-oublie/nouveau`) et 1 Route Handler (`/auth/callback`) restent
+hors garde ou partiellement publics, et la racine `/` redirige vers
+`/tableau-de-bord`. `typecheck`, `lint` et `verify` sont verts au dernier
+commit. **La persistance survit à un redémarrage du serveur.**
 
-**Prérequis pour lancer l'app** : `SUPABASE_SERVICE_ROLE_KEY` dans `.env.local`
-(non récupérable par MCP — à copier depuis le dashboard : Project Settings → API).
-Sans elle, l'app lève « Variable d'environnement manquante » au rendu. Le
-`build` (`pnpm verify`), lui, n'en a pas besoin (les routes `(app)` ne sont plus
-prérendues). Données de démo : `pnpm seed` (voir `scripts/seed.ts`).
+**La RLS est désormais la ligne de défense ACTIVE**, pas seulement posée et
+prouvée : `lib/supabase/server.ts` n'utilise plus `service_role` — un client
+`@supabase/ssr` porte le JWT de la session (cookies), donc chaque requête
+`lib/data/` passe réellement par la RLS. L'identité du « membre connecté » se
+résout via `auth.getUser()` (session) → `members.auth_user_id` — la couture
+`NOESIS_CURRENT_MEMBER_ID` a disparu. Le middleware (`src/middleware.ts`,
+`lib/supabase/middleware.ts`) rafraîchit la session à chaque requête et garde
+les routes `(app)` : sans session → redirection `/login` ; connecté sur
+`/login` → redirection `/tableau-de-bord`.
 
-**Nouvelle dette assumée** : le portail tourne en **`service_role` côté serveur**
-(contourne la RLS) tant que l'authentification n'est pas câblée. La RLS est
-posée, active et **prouvée par test d'isolement inter-cabinets**, mais elle ne
-devient la ligne de défense réelle qu'à la tranche auth — sans changer une ligne
-de SQL. L'identité du « membre connecté » vient d'une couture d'environnement
-unique : `NOESIS_CURRENT_MEMBER_ID` (lu dans `getCurrentMember()`).
+**Prérequis pour lancer l'app** : `NEXT_PUBLIC_SUPABASE_URL` +
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` + `NEXT_PUBLIC_SITE_URL` dans `.env.local`
+(voir `.env.example`). `SUPABASE_SERVICE_ROLE_KEY` reste nécessaire pour le
+seed et les scripts d'administration (**plus pour l'app elle-même**). Comptes
+de démonstration : `claire.martin@cabinet-martin.fr` (titulaire) et
+`thomas.rey@cabinet-martin.fr` (collaborateur), mot de passe
+`NoesisDemo2026!` (fictif, documenté dans `scripts/link-demo-auth-users.ts` —
+relancer ce script après un `pnpm seed` si la base est repartie de zéro, les
+comptes `auth.users` ne sont pas recréés par le seed).
 
 Livré (100 % côté interface) :
 
@@ -71,20 +79,25 @@ Livré (100 % côté interface) :
 ```
 src/app/(app)/…      pages : tableau-de-bord · publications[/[id]] · calendrier ·
                      base-de-connaissance[/[moduleKey]] · echanges · profil · parametres
-src/app/(auth)/…     login · mot-de-passe-oublie (statiques)
+src/app/(auth)/…     login · mot-de-passe-oublie[/nouveau] (formulaires réels, session Supabase)
+src/app/(auth)/actions.ts   signInAction, signOutAction, requestPasswordResetAction, updatePasswordAction
+src/app/auth/callback/route.ts   Route Handler : échange le code PKCE de réinitialisation
 src/app/(app)/**/actions.ts   Server Actions (écritures) — revalident le layout
-src/lib/schemas/     Zod = SOURCE DE VÉRITÉ (une entité par fichier)
-src/lib/types/       z.infer uniquement (aucun type écrit à la main)
-src/lib/data/        SEUL accès données ; parlent à Supabase (mapper snake→camel + .parse Zod)
-src/lib/mock/        fixtures, lues seulement par lib/data/ ET par scripts/seed.ts (seed)
-src/lib/supabase/    server.ts = client service_role (server-only) ; client.ts = placeholder (Realtime)
+src/middleware.ts     point d'entrée Next ; lib/supabase/middleware.ts = rafraîchissement + garde de route
+src/lib/schemas/      Zod = SOURCE DE VÉRITÉ (une entité par fichier) ; auth.ts = schémas de formulaire (non domaine)
+src/lib/types/        z.infer uniquement (aucun type écrit à la main)
+src/lib/data/         SEUL accès données ; parlent à Supabase SOUS LA SESSION (RLS active)
+src/lib/mock/         fixtures, lues seulement par lib/data/ ET par scripts/seed.ts (seed)
+src/lib/supabase/     server.ts = client par requête lié aux cookies (anon key, server-only) ;
+                     middleware.ts = updateSession ; client.ts = placeholder (Realtime, à venir)
 src/lib/supabase/types.generated.ts   types de la base (MCP) — NE PAS en dériver un type de domaine
-supabase/migrations/ SQL (enums, tables, contraintes, RLS, RPC) appliqué via MCP, mirroré ici
-scripts/seed.ts      seed idempotent depuis lib/mock/ (pnpm seed) — exception d'outillage
+supabase/migrations/  SQL (enums, tables, contraintes, RLS, RPC) appliqué via MCP, mirroré ici
+scripts/seed.ts        seed idempotent depuis lib/mock/ (pnpm seed) — exception d'outillage
+scripts/link-demo-auth-users.ts   crée/lie les comptes auth.users des membres seedés (API Admin)
 src/lib/{datetime,calendar,publications,knowledge-base,account}.ts   logique pure + méta d'affichage
-src/components/{shared,publications,calendar,knowledge-base,conversation,settings,layout}/
-src/components/ui/   shadcn NON MODIFIÉ
-src/styles/tokens.css   SEULE source visuelle
+src/components/{shared,publications,calendar,knowledge-base,conversation,settings,layout,auth}/
+src/components/ui/    shadcn NON MODIFIÉ
+src/styles/tokens.css    SEULE source visuelle
 ```
 
 ### Schéma Zod d'ensemble (entités · enums · relations)
@@ -147,32 +160,38 @@ actif ; la complétude BC, elle, ne bouge pas (compte).
 
 ### Dette connue (à jour)
 
-*Levé par ce chantier* : la persistance Supabase (les 12 routes sur données
-réelles, survivant au redémarrage), la persistance des décisions (Valider /
-Demander une révision écrivent via le RPC `decide_publication`) et du
-commentaire par publication.
+*Levé par ce chantier* : la persistance Supabase, la persistance des décisions
+et du commentaire par publication, **et désormais l'authentification** —
+session Supabase, garde de route, RLS **active** (plus de `service_role` côté
+lecture/écriture applicative), connexion / déconnexion / réinitialisation de
+mot de passe réelles.
 
-1. **Authentification** — **prérequis de tout le reste, désormais la prochaine
-   étape.** `/login` est statique, pas de session ni de garde de route. Le
-   portail tourne en **`service_role`** (contourne la RLS) ; l'identité vient de
-   `NOESIS_CURRENT_MEMBER_ID`. La RLS est **posée + prouvée**, mais pas encore la
-   défense active. La brancher = lier `members.auth_user_id` aux `auth.users` et
-   retirer le service_role côté lecture ; **aucune ligne de SQL RLS à changer**.
+1. **Invitation d'équipe** — rôles appliqués mais invitation / changement de
+   rôle non câblés. La création de compte pour un nouveau membre est
+   aujourd'hui manuelle (`scripts/link-demo-auth-users.ts` sert de modèle :
+   `auth.admin.createUser` + liaison `members.auth_user_id`) ; un vrai flow
+   d'invitation suppose un e-mail transactionnel et une UI dédiée.
 2. **Connexions réseaux (Metricool)** — affichage seul (connecté / à
    reconnecter / non connecté), aucun OAuth ni programmation réelle.
-3. **Invitation d'équipe** — rôles appliqués mais invitation / changement de
-   rôle non câblés (suppose un e-mail transactionnel).
-4. **Médias** — cadres placeholder affichant le chemin de l'asset attendu ;
+3. **Médias** — cadres placeholder affichant le chemin de l'asset attendu ;
    aucun visuel réel (ils viennent du back-office de génération).
-5. **Mobile** — desktop-first assumé, dégradation jusqu'à la tablette non
+4. **Mobile** — desktop-first assumé, dégradation jusqu'à la tablette non
    vérifiée.
-6. **Tests** — aucun test automatisé. Vérification manuelle (MCP Supabase pour la
-   base, CDP pour l'écran). Les invariants et la RLS sont, eux, **testés en base**
-   (transactions annulées).
-7. **`error.tsx` par route** — absent.
-8. **Temps réel** — `lib/supabase/client.ts` (navigateur) reste un placeholder
+5. **Tests** — aucun test automatisé. Vérification manuelle (MCP Supabase pour
+   la base, CDP pour l'écran — y compris le flux connexion/déconnexion
+   complet, mené sur un vrai navigateur headless). Les invariants et la RLS
+   sont, eux, **testés en base** (transactions annulées).
+6. **`error.tsx` par route** — absent.
+7. **Temps réel** — `lib/supabase/client.ts` (navigateur) reste un placeholder
    qui lève ; les Server Components rafraîchissent via `revalidatePath` +
-   `router.refresh`. Realtime viendra avec la session navigateur.
+   `router.refresh`. La session navigateur existe désormais (cookies) ; il
+   reste à câbler un client Supabase navigateur pour le fil Échanges.
+8. **E-mail transactionnel** — la réinitialisation de mot de passe utilise le
+   service e-mail par défaut de Supabase (suffisant en dev/démo, limites de
+   débit). Un SMTP dédié est un prérequis avant production réelle.
+9. **`SUPABASE_SERVICE_ROLE_KEY` reste nécessaire** pour `pnpm seed` et
+   `scripts/link-demo-auth-users.ts` (API Admin) — outillage uniquement,
+   l'application elle-même ne la lit plus.
 
 ### Supabase / RLS multi-espace — RÉALISÉ
 
@@ -206,6 +225,11 @@ donc une policy de `members` qui lit `members` ne boucle pas.
 authenticated` + `request.jwt.claims`, transaction annulée) — le cabinet A ne
 voit ni ne modifie les données de B. Advisor sécurité : 0 lint.
 
+**Active depuis le câblage de l'authentification** : `lib/supabase/server.ts`
+utilise la clé anon + les cookies de session (plus `service_role`), donc
+chaque requête `lib/data/` porte le JWT réel de l'utilisateur — cette RLS
+n'est plus seulement prouvée en isolation, elle protège réellement l'app.
+
 **Détails de schéma** : PK en `text` (Zod = string ; IDs fixtures conservés,
 seed 1:1) ; `networks[]` et `collaborator_ids[]` en **colonnes tableau** (ordre
 préservé, filtre intersection `&&`, invariant collaboratif = CHECK même-ligne,
@@ -223,9 +247,11 @@ CHECK ; schéma `ops` créé **vide** (réservé back-office) + accroches nullab
   cesse d'être triviale.
 - **Aucun type de domaine écrit à la main** : Zod dans `lib/schemas/`, `z.infer`
   dans `lib/types/`.
-- **`lib/supabase/server.ts` = client `service_role`, `import "server-only"` en
-  1re ligne** : jamais importé depuis un composant client (le build casserait).
-  `client.ts` (navigateur) reste un placeholder qui lève (Realtime à venir).
+- **`lib/supabase/server.ts` = client lié à la session (clé anon + cookies),
+  `import "server-only"` en 1re ligne** : jamais importé depuis un composant
+  client (le build casserait). RLS active — aucune lecture/écriture
+  applicative ne contourne plus la sécurité en base. `client.ts` (navigateur)
+  reste un placeholder qui lève (Realtime à venir).
 - **Types de la base ≠ types de domaine** : `types.generated.ts` ne sert qu'à
   typer le client Supabase *dans* `lib/data/`. Le domaine reste Zod + `z.infer`.
 - **~~État serveur mutable → `globalThis`~~** — **résolu par la persistance
@@ -253,14 +279,32 @@ CHECK ; schéma `ops` créé **vide** (réservé back-office) + accroches nullab
 6. **`zodResolver` exige un type d'objet**, pas `ZodTypeAny` : voir
    `getModuleSchema` dans `components/knowledge-base/module-fields.ts`.
 7. **Zod v4** : API top-niveau (`z.iso.datetime()`, `z.email()`), pas `z.string().datetime()`.
+8. **Piloter un menu Radix (`DropdownMenu`…) via CDP exige une séquence
+   pointerdown/mousedown/pointerup/mouseup/click**, pas un `element.click()`
+   seul — Radix écoute `pointerdown` pour ouvrir, un clic synthétique nu ne
+   déclenche rien (le menu reste fermé, silencieusement, sans erreur).
+   Diagnostiqué en inspectant `data-state`/`aria-expanded` du trigger après un
+   `.click()` resté à `closed`/`false`.
+9. **Un test CDP qui réutilise le même profil Chrome hérite des cookies du run
+   précédent.** Un « échec » de connexion peut être un succès du run d'avant
+   (session déjà active → `/login` redirige ailleurs, les champs du formulaire
+   n'existent plus). → `Network.clearBrowserCookies` en début de script.
+10. **Un test qui attend une navigation ne doit pas accepter l'URL de départ
+    comme condition de succès** — sinon il « réussit » instantanément, avant
+    même que la redirection attendue ait eu lieu.
 
 ### Vérification visuelle (obligatoire avant de clore une tranche)
 
 `typecheck`/`lint`/`verify` sont passés au vert sur des défauts purement
-visuels ET sur un enregistrement qui n'écrivait rien. **Piloter l'app est
-non négociable.** Capture sans dépendance : Chrome headless
-(`--headless --screenshot`) ; pilotage : DevTools Protocol via le WebSocket
-natif de Node (scripts dans le scratchpad de session).
+visuels, sur un enregistrement qui n'écrivait rien, ET sur un formulaire de
+connexion qui semblait fonctionner sans qu'aucune Server Action ne soit
+réellement invoquée. **Piloter l'app est non négociable** — y compris les
+flows avec redirection et session (connexion/déconnexion), qu'un simple
+`curl` ne peut pas exercer (Server Actions, cookies HttpOnly). Capture sans
+dépendance : Chrome headless (`--headless=new --remote-debugging-port=…`,
+port dédié pour ne jamais piloter une instance Chrome existante) ; pilotage :
+DevTools Protocol via le WebSocket natif de Node (scripts dans le scratchpad
+de session).
 
 ### Protocole de reprise
 
@@ -279,26 +323,28 @@ natif de Node (scripts dans le scratchpad de session).
 **Démarrage :**
 
 1. `git status` (doit être propre) ; `pnpm install` si besoin.
-2. **Renseigner `SUPABASE_SERVICE_ROLE_KEY` dans `.env.local`** (dashboard →
-   Project Settings → API). Sans elle, l'app lève au rendu. `pnpm seed` si la
-   base est vide.
+2. **Renseigner `.env.local`** (voir `.env.example`) : `NEXT_PUBLIC_SUPABASE_URL`,
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` ; `SUPABASE_SERVICE_ROLE_KEY`
+   pour le seed/outillage. `pnpm seed` si la base est vide, puis
+   `node --env-file=.env.local --import tsx scripts/link-demo-auth-users.ts`
+   pour lier les comptes de démo (voir identifiants ci-dessus).
 3. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu (ou Chrome headless — cf.
-   « Vérification visuelle »).
+   « Vérification visuelle ») — se connecter d'abord via `/login`.
 4. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
 
-**Prochaine étape logique = authentification** (Supabase est câblé). La RLS est
-déjà posée et prouvée ; il reste à brancher la session.
+**Prochaine étape logique = câbler un client Supabase navigateur réel**
+(`lib/supabase/client.ts`, encore un placeholder) pour le temps réel — fil
+Échanges en priorité — et le flow d'invitation d'équipe (création de compte +
+e-mail transactionnel, en s'inspirant de `scripts/link-demo-auth-users.ts`).
 Prompt d'amorçage suggéré :
 
-> « Câble l'authentification Supabase. Ajoute la connexion (email/OTP ou
-> mot de passe), la session et la garde de route sur `(app)`. Lie
-> `members.auth_user_id` aux `auth.users`, puis remplace la lecture de
-> `NOESIS_CURRENT_MEMBER_ID` dans `getCurrentMember()` par la session, et retire
-> le `service_role` du chemin de lecture pour que la RLS (déjà écrite et testée)
-> devienne la défense active — **sans changer une ligne de SQL RLS**. Ajoute un
-> `browser client` réel dans `lib/supabase/client.ts` pour le temps réel
-> (Échanges en priorité). Vérifie que les 12 routes répondent, l'isolement
-> inter-cabinets, et que la bascule d'espace reste correcte.
+> « Câble le temps réel sur le fil Échanges. Remplace le placeholder de
+> `lib/supabase/client.ts` par un vrai client navigateur (`@supabase/ssr`,
+> `createBrowserClient`), abonne-toi aux nouveaux messages via Supabase
+> Realtime (RLS déjà active, donc déjà scopée par espace), et fais
+> disparaître le `router.refresh()` manuel de `sendMessageAction` /
+> `markAsReadAction` au profit d'une mise à jour poussée. Vérifie que deux
+> onglets connectés au même espace se synchronisent sans rechargement.
 > `typecheck`/`lint`/`verify` verts avant de conclure. »
 
 ## Commandes
@@ -423,10 +469,10 @@ Navigation clavier complète, `:focus-visible` global défini dans `globals.css`
 ## Hors périmètre
 
 - Le **back-office de génération de contenu** et son admin.
-- Le **câblage réel** de Supabase, de l'**authentification** et de l'API
-  Metricool. `lib/supabase/` contient des placeholders qui *lèvent une erreur*
-  si appelés : ils figent les points d'insertion, ils ne simulent pas une
-  connexion. `/login` est une maquette statique (aucune session).
+- Le **câblage réel de l'API Metricool** (connexions réseaux affichées, non
+  pilotées). Supabase et l'authentification sont câblés (voir handoff).
+  `lib/supabase/client.ts` (navigateur) reste un placeholder qui lève — le
+  temps réel n'est pas encore branché.
 - Le **polish mobile** (desktop-first, dégradation propre jusqu'à la tablette).
 - La **sur-animation**.
 
@@ -492,13 +538,21 @@ handoff en haut.)*
 | 2026-07-24 | **Décision + commentaire câblés (fork validé).** `DecisionPanel` et `CommentComposer` n'écrivaient rien (toast) ; ils appellent désormais des Server Actions (`decidePublicationAction`, `addCommentAction`). Seuls composants modifiés du chantier — exigé par le test-preuve « une validation survit au redémarrage » et la dette « persistance des décisions ». |
 | 2026-07-24 | **Layout `(app)` en `force-dynamic`.** Depuis Supabase, chaque page dépend de données par requête ; les prérendre les figerait. Corollaire : `next build` n'appelle plus la base au build (les routes `(app)` ne sont plus prérendues), donc le build n'exige pas la clé service_role — seul le rendu la requiert. |
 | 2026-07-24 | **Seed idempotent tooling** : `scripts/seed.ts` importe `lib/mock/` — **seule exception** au « pas d'import de lib/mock hors lib/data ». Les fixtures sont déjà en UTC ISO (`parisWallClockToUtc`) → insérées telles quelles, aucun offset en dur. Jours relatifs figés à l'exécution ; relancer rafraîchit la démo, un redémarrage ne re-seed pas (d'où la survie d'un statut validé). Mode `SEED_EMIT_SQL=1` pour appliquer sans accès réseau au shell. |
+| 2026-07-24 | **Authentification : email + mot de passe** (pas de magic link/OTP). Cabinets peu nombreux, usage récurrent, comptes créés par l'équipe Noesis (pas d'inscription publique) — un mot de passe n'exige pas de dépendance à la délivrabilité e-mail pour CHAQUE connexion, seulement pour la réinitialisation. `@supabase/ssr` (`createServerClient`, cookies via `next/headers`), pas `@supabase/auth-helpers-nextjs` (obsolète). |
+| 2026-07-24 | **`lib/supabase/server.ts` bascule de `service_role` à la clé anon + cookies de session.** C'est LE changement qui rend la RLS active : avant, le client contournait toujours la RLS ; après, chaque requête porte le JWT réel de l'utilisateur. Mémoïsé par requête (React `cache`), pattern officiel `@supabase/ssr` (try/catch autour de `setAll` : no-op silencieux depuis un Server Component, écriture réelle depuis une Server Action/Route Handler). Toutes les fonctions `lib/data/` sont passées à `await getSupabaseServerClient()` (changement mécanique, `cookies()` étant asynchrone en Next 15). |
+| 2026-07-24 | **Identité = `auth.getUser()` → `members.auth_user_id`**, la couture `NOESIS_CURRENT_MEMBER_ID` disparaît entièrement (plus de repli silencieux sur un membre par défaut — sans session, `getCurrentMember()` lève). |
+| 2026-07-24 | **Garde de route en middleware, pas en layout.** Un layout Server Component ne peut pas rediriger AVANT que la page ne commence à se rendre côté client de façon fiable pour toutes les routes ; le middleware intercepte la requête avant tout rendu. `getUser()` (revalide auprès de Supabase), jamais `getSession()` (ferait confiance au cookie sans le revalider) — c'est la garde, pas un simple affichage. |
+| 2026-07-24 | **`/mot-de-passe-oublie` et `/auth/callback` restent accessibles même à un utilisateur « authentifié »** (seul `/login` exact force la redirection vers le tableau de bord). Nécessaire : le clic sur le lien de réinitialisation établit une session de RÉCUPÉRATION avant que l'utilisateur choisisse son nouveau mot de passe — le chasser de `/mot-de-passe-oublie/nouveau` à ce moment casserait le flow. |
+| 2026-07-24 | **Comptes de démonstration créés via l'API Admin Supabase** (`auth.admin.createUser`), pas par `INSERT` direct dans `auth.users` (fragile, non supporté — hachage du mot de passe, table `identities`). Mot de passe documenté en clair (`scripts/link-demo-auth-users.ts`) : cabinet entièrement fictif déjà public dans les fixtures, pas un secret de production. |
+| 2026-07-24 | **`SUPABASE_SERVICE_ROLE_KEY` reclassée outillage.** Elle reste nécessaire pour `pnpm seed` et la liaison des comptes de démo (API Admin, qui exige des privilèges que la RLS ne peut pas accorder), mais l'application elle-même ne la lit plus — seule la clé anon + la session comptent désormais pour `lib/data/`. |
 
 ### Questions ouvertes
 
 1. ~~**Multi-utilisateurs par cabinet**~~ — **tranché** (Phase 6) : deux rôles,
    `titulaire` et `collaborateur`. La section Équipe affiche les membres et leur
    rôle ; l'invitation et le changement de rôle restent à câbler (envoi d'e-mail
-   et comptes réels, hors périmètre).
+   et comptes réels — la création de compte elle-même est désormais possible,
+   voir `scripts/link-demo-auth-users.ts`, mais aucune UI ni e-mail transactionnel).
 2. ~~**Refus = commentaire obligatoire**~~ — **tranché et implémenté** (Phase 3) :
    le bouton d'envoi de `DecisionPanel` reste désactivé tant que le motif est vide.
 3. **Validation réversible** — les décisions sont désormais **persistées** (RPC
@@ -513,7 +567,7 @@ handoff en haut.)*
    identique entre calendrier et flux ; un composant partagé qui masquerait des
    contrôles selon la page cesserait d'être partagé, et l'utilisateur perdrait
    ses repères en passant d'une vue à l'autre.
-6. **Renommage du service en « Kleos »** — à planifier **après** l'auth, en une
-   passe dédiée (nom du projet Supabase, `package.json`, metadata, copy,
-   documentation). Ne rien renommer entre-temps : mêler un rename global à un
-   diff fonctionnel rendrait les deux illisibles.
+6. **Renommage du service en « Kleos »** — l'authentification est câblée, ce
+   renommage peut désormais être planifié en une passe dédiée (nom du projet
+   Supabase, `package.json`, metadata, copy, documentation). Toujours pas fait
+   : mêler un rename global à un diff fonctionnel rendrait les deux illisibles.
