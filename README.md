@@ -97,9 +97,18 @@ corepack enable pnpm
 pnpm install
 ```
 
-Aucune variable d'environnement n'est requise à ce stade : les données
-proviennent de fixtures en mémoire. Supabase et l'API Metricool ne sont pas
-câblés (voir « État des fonctionnalités »).
+Les données sont persistées sur **Supabase**. Copier `.env.example` vers
+`.env.local` et renseigner les variables — en particulier
+`SUPABASE_SERVICE_ROLE_KEY` (secrète, à récupérer dans le dashboard : Project
+Settings → API). Sans elle, l'app lève au rendu. Puis peupler la base de
+démonstration :
+
+```bash
+pnpm seed        # insère les fixtures (idempotent)
+```
+
+L'**authentification** et l'API Metricool ne sont pas encore câblées (voir
+« État des fonctionnalités »).
 
 ## Commandes
 
@@ -109,6 +118,7 @@ pnpm verify      # build de vérification, isolé dans .next-verify
 pnpm build       # build de production
 pnpm lint        # ESLint
 pnpm typecheck   # tsc --noEmit
+pnpm seed        # peuple Supabase depuis les fixtures (idempotent)
 pnpm clean       # supprime .next et .next-verify
 ```
 
@@ -119,12 +129,17 @@ pnpm clean       # supprime .next et .next-verify
 
 ## État des fonctionnalités
 
-**Validé** — interface complète, vérifiée à l'écran, sur données en mémoire :
+**Validé** — interface complète + **back-end Supabase persistant**, données
+survivant au redémarrage :
 
+- ✅ **Persistance Supabase** : schéma dérivé des schémas Zod, RLS en cascade
+  `workspace → cabinet → membre` (posée + prouvée par test d'isolement), RPC
+  transactionnel pour la décision. Seed idempotent (`pnpm seed`).
 - ✅ Coquille authentifiée : Sidebar, Topbar, palette ⌘K, transitions
 - ✅ Flux de publications par statut + détail adaptatif par format
-- ✅ Validation / demande de révision (motif obligatoire au refus)
-- ✅ Commentaire par publication (tous statuts) distinct du fil global
+- ✅ **Validation / demande de révision persistées** (motif obligatoire au refus,
+  attaché en commentaire)
+- ✅ **Commentaire par publication persisté** (tous statuts) distinct du fil global
 - ✅ Calendrier mois/semaine, filtres partagés avec le flux
 - ✅ Base de connaissance : 8 modules, champs conditionnels par profession
 - ✅ Changement de profession **réversible** (mise de côté, jamais de perte)
@@ -134,16 +149,17 @@ pnpm clean       # supprime .next et .next-verify
 - ✅ **Post collaboratif** (Collab natif Instagram/Facebook) + comptes partenaires
 - ✅ **Espaces de diffusion multiples** avec sélecteur, données scopées par espace
 
-**En cours / à câbler** — le back-end :
+**En cours / à câbler** :
 
-- ⏳ **Supabase** : `lib/supabase/` lève volontairement. L'état vit en mémoire
-  serveur et **ne survit pas à un redémarrage**.
-- ⏳ **Authentification** : `/login` est statique, aucune session ni garde de route.
+- ⏳ **Authentification** : `/login` est statique, aucune session ni garde de
+  route. Le portail tourne en `service_role` (contourne la RLS) ; l'identité
+  vient de `NOESIS_CURRENT_MEMBER_ID`. La RLS est prête à devenir la défense
+  active dès que la session sera branchée.
 - ⏳ **Connexions réseaux (Metricool)** : affichage seul, aucun OAuth.
 - ⏳ **Invitation d'équipe** : rôles appliqués, mais invitation non câblée.
-- ⏳ **Persistance des décisions** : validation/révision notifient sans enregistrer.
+- ⏳ **Temps réel** : `lib/supabase/client.ts` (navigateur) reste un placeholder.
 - ⏳ **Médias** : cadres placeholder ; aucun visuel réel.
-- ⏳ **Tests, `error.tsx` par route, polish mobile** : à faire.
+- ⏳ **Tests automatisés, `error.tsx` par route, polish mobile** : à faire.
 
 **Hors périmètre** — le back-office de génération de contenu et son admin, le
 polish mobile (desktop-first), la sur-animation.

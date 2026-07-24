@@ -22,12 +22,26 @@ le **Journal de décisions** (bas du fichier).*
 
 ### État réel du projet
 
-**Front-end terminé, vérifié à l'écran sur données en mémoire.** Les 12 routes
-répondent : 9 pages sous `(app)` (dont 2 dynamiques : `publications/[publicationId]`
-et `base-de-connaissance/[moduleKey]`), 2 pages `(auth)`, et la racine `/` qui
-redirige vers `/tableau-de-bord`. `typecheck`, `lint` et `verify` sont verts au
-dernier commit. **Rien n'est persisté au-delà du processus serveur** (aucun
-back-end).
+**Front-end terminé ET back-end Supabase câblé.** Les 12 routes répondent sur
+des **données réelles persistées** : les 9 pages sous `(app)` sont désormais en
+rendu **dynamique** (elles dépendent de données par requête), 2 pages `(auth)`
+restent statiques, et la racine `/` redirige vers `/tableau-de-bord`.
+`typecheck`, `lint` et `verify` sont verts au dernier commit. **La persistance
+survit à un redémarrage du serveur** : la base Postgres est le magasin, plus
+aucun état en mémoire (`globalThis` supprimé).
+
+**Prérequis pour lancer l'app** : `SUPABASE_SERVICE_ROLE_KEY` dans `.env.local`
+(non récupérable par MCP — à copier depuis le dashboard : Project Settings → API).
+Sans elle, l'app lève « Variable d'environnement manquante » au rendu. Le
+`build` (`pnpm verify`), lui, n'en a pas besoin (les routes `(app)` ne sont plus
+prérendues). Données de démo : `pnpm seed` (voir `scripts/seed.ts`).
+
+**Nouvelle dette assumée** : le portail tourne en **`service_role` côté serveur**
+(contourne la RLS) tant que l'authentification n'est pas câblée. La RLS est
+posée, active et **prouvée par test d'isolement inter-cabinets**, mais elle ne
+devient la ligne de défense réelle qu'à la tranche auth — sans changer une ligne
+de SQL. L'identité du « membre connecté » vient d'une couture d'environnement
+unique : `NOESIS_CURRENT_MEMBER_ID` (lu dans `getCurrentMember()`).
 
 Livré (100 % côté interface) :
 
@@ -61,9 +75,12 @@ src/app/(auth)/…     login · mot-de-passe-oublie (statiques)
 src/app/(app)/**/actions.ts   Server Actions (écritures) — revalident le layout
 src/lib/schemas/     Zod = SOURCE DE VÉRITÉ (une entité par fichier)
 src/lib/types/       z.infer uniquement (aucun type écrit à la main)
-src/lib/data/        SEUL accès données ; signatures Supabase-ready ; état mutable sur globalThis
-src/lib/mock/        fixtures, lues seulement par lib/data/
-src/lib/supabase/    placeholders qui LÈVENT (points d'insertion figés)
+src/lib/data/        SEUL accès données ; parlent à Supabase (mapper snake→camel + .parse Zod)
+src/lib/mock/        fixtures, lues seulement par lib/data/ ET par scripts/seed.ts (seed)
+src/lib/supabase/    server.ts = client service_role (server-only) ; client.ts = placeholder (Realtime)
+src/lib/supabase/types.generated.ts   types de la base (MCP) — NE PAS en dériver un type de domaine
+supabase/migrations/ SQL (enums, tables, contraintes, RLS, RPC) appliqué via MCP, mirroré ici
+scripts/seed.ts      seed idempotent depuis lib/mock/ (pnpm seed) — exception d'outillage
 src/lib/{datetime,calendar,publications,knowledge-base,account}.ts   logique pure + méta d'affichage
 src/components/{shared,publications,calendar,knowledge-base,conversation,settings,layout}/
 src/components/ui/   shadcn NON MODIFIÉ
@@ -113,7 +130,7 @@ hors espace). `notificationPreferences` = **par membre**.
 
 | Domaine | Portée | Fonctions `lib/data/` clés |
 |---|---|---|
-| Publications (→ calendrier) | **par espace** | `listPublications`, `countPublicationsByStatus` (scopées) · `getPublicationById` (NON scopé, id unique) · `updatePublicationDiffusion` |
+| Publications (→ calendrier) | **par espace** | `listPublications`, `countPublicationsByStatus` (scopées) · `getPublicationById` (NON scopé, id unique) · `updatePublicationDiffusion` · `decidePublication` (RPC) · `addPublicationComment` |
 | Réseaux connectés | **par espace** | `getActiveConnections` |
 | Échanges | **par espace** | `listMessages`, `countUnreadMessages`, `sendClientMessage`, `markConversationAsRead` |
 | Comptes collaboratifs | **par espace** | `listCollaborativeAccounts` (actif) · `listCollaborativeAccountsForWorkspace` (détail) · `getCollaborativeAccountsByIds` (par id) |
@@ -130,47 +147,72 @@ actif ; la complétude BC, elle, ne bouge pas (compte).
 
 ### Dette connue (à jour)
 
-1. **Supabase + authentification** — prérequis de tout le reste. Aucune
-   persistance au-delà du processus ; `/login` est statique, pas de session ni
-   de garde de route ; `getCurrentMember()` lit une fixture.
-2. **Persistance des décisions** — Valider / Demander une révision affichent un
-   toast sans rien écrire.
-3. **Connexions réseaux (Metricool)** — affichage seul (connecté / à
+*Levé par ce chantier* : la persistance Supabase (les 12 routes sur données
+réelles, survivant au redémarrage), la persistance des décisions (Valider /
+Demander une révision écrivent via le RPC `decide_publication`) et du
+commentaire par publication.
+
+1. **Authentification** — **prérequis de tout le reste, désormais la prochaine
+   étape.** `/login` est statique, pas de session ni de garde de route. Le
+   portail tourne en **`service_role`** (contourne la RLS) ; l'identité vient de
+   `NOESIS_CURRENT_MEMBER_ID`. La RLS est **posée + prouvée**, mais pas encore la
+   défense active. La brancher = lier `members.auth_user_id` aux `auth.users` et
+   retirer le service_role côté lecture ; **aucune ligne de SQL RLS à changer**.
+2. **Connexions réseaux (Metricool)** — affichage seul (connecté / à
    reconnecter / non connecté), aucun OAuth ni programmation réelle.
-4. **Invitation d'équipe** — rôles appliqués mais invitation / changement de
+3. **Invitation d'équipe** — rôles appliqués mais invitation / changement de
    rôle non câblés (suppose un e-mail transactionnel).
-5. **Médias** — cadres placeholder affichant le chemin de l'asset attendu ;
+4. **Médias** — cadres placeholder affichant le chemin de l'asset attendu ;
    aucun visuel réel (ils viennent du back-office de génération).
-6. **Mobile** — desktop-first assumé, dégradation jusqu'à la tablette non
+5. **Mobile** — desktop-first assumé, dégradation jusqu'à la tablette non
    vérifiée.
-7. **Tests** — aucun test automatisé. Vérification manuelle pilotée par CDP.
-   Priorité au câblage : `applyProfessionChange` (perte de données = risque
-   client), invariants de diffusion, scoping par espace.
-8. **`error.tsx` par route** — absent.
+6. **Tests** — aucun test automatisé. Vérification manuelle (MCP Supabase pour la
+   base, CDP pour l'écran). Les invariants et la RLS sont, eux, **testés en base**
+   (transactions annulées).
+7. **`error.tsx` par route** — absent.
+8. **Temps réel** — `lib/supabase/client.ts` (navigateur) reste un placeholder
+   qui lève ; les Server Components rafraîchissent via `revalidatePath` +
+   `router.refresh`. Realtime viendra avec la session navigateur.
 
-### Cible Supabase / RLS multi-espace
+### Supabase / RLS multi-espace — RÉALISÉ
 
-L'**espace est une sous-table du compte** ; RLS en **cascade** :
+L'**espace est une sous-table du compte** ; RLS en **cascade** (migrations dans
+`supabase/migrations/`, mirrorées dans le dépôt ; appliquées via MCP) :
 
 ```
-cabinet (= account)
+cabinets (= account)
  ├── members                 (titulaire/collaborateur)         ← niveau compte
  ├── knowledge_base          (1 par cabinet)                   ← niveau compte (partagé)
  ├── notification_preferences(1 par membre)                    ← niveau membre
  └── workspaces              (belongs_to cabinet)
       ├── publications           (workspace_id FK)             ← par espace
+      │    └── publication_comments (publication_id FK)        ← via la publication
       ├── network_connections    (workspace_id FK)             ← par espace
       ├── conversation_messages  (workspace_id FK)             ← par espace
       └── collaborative_accounts (workspace_id FK)             ← par espace
 ```
 
-RLS des tables par espace : `workspace_id IN (SELECT id FROM workspaces WHERE
-cabinet_id IN (cabinets du membre))`. Un membre ne voit que les espaces de son
-cabinet, quel que soit l'espace « actif » côté client. **Tous les membres d'un
-compte voient tous ses espaces** — pas de table `workspace_members` au MVP
-(ajoutable sans casse plus tard). Ce modèle est cohérent avec le **scope final**
-ci-dessus : les quatre domaines par espace portent `workspace_id`, la BC et les
-notifications non.
+RLS des tables par espace : `workspace_id IN (SELECT private.user_workspace_ids())`.
+Un membre ne voit que les espaces de son cabinet. **Tous les membres d'un compte
+voient tous ses espaces** — pas de table `workspace_members` au MVP.
+
+**Anti-récursion** : les helpers d'autorisation (`private.user_cabinet_ids`,
+`user_workspace_ids`, `current_member_id`, `current_is_titulaire`) sont
+`SECURITY DEFINER` dans un schéma `private` non exposé à PostgREST ; étant
+*definer* (owner BYPASSRLS), ils court-circuitent la RLS des tables interrogées,
+donc une policy de `members` qui lit `members` ne boucle pas.
+
+**Prouvé** : test d'isolement inter-cabinets (JWT simulé, `set local role
+authenticated` + `request.jwt.claims`, transaction annulée) — le cabinet A ne
+voit ni ne modifie les données de B. Advisor sécurité : 0 lint.
+
+**Détails de schéma** : PK en `text` (Zod = string ; IDs fixtures conservés,
+seed 1:1) ; `networks[]` et `collaborator_ids[]` en **colonnes tableau** (ordre
+préservé, filtre intersection `&&`, invariant collaboratif = CHECK même-ligne,
+diffusion = UPDATE atomique) ; union discriminée sur `format` encodée par un
+CHECK ; `profession` en colonne + dans le jsonb `compliance`, coférentes par
+CHECK ; schéma `ops` créé **vide** (réservé back-office) + accroches nullables
+`source_idea_ref` / `generation_metadata` sur `publications`.
 
 ### Périmètre d'écriture & invariants
 
@@ -181,10 +223,14 @@ notifications non.
   cesse d'être triviale.
 - **Aucun type de domaine écrit à la main** : Zod dans `lib/schemas/`, `z.infer`
   dans `lib/types/`.
-- **`lib/supabase/` lève volontairement** : ne pas « faire marcher » ces
-  placeholders, ils figent des points d'insertion.
-- **État serveur mutable → `globalThis`, jamais une variable de module** (voir
-  Pièges). Vaut pour tout nouveau domaine muté par une Server Action.
+- **`lib/supabase/server.ts` = client `service_role`, `import "server-only"` en
+  1re ligne** : jamais importé depuis un composant client (le build casserait).
+  `client.ts` (navigateur) reste un placeholder qui lève (Realtime à venir).
+- **Types de la base ≠ types de domaine** : `types.generated.ts` ne sert qu'à
+  typer le client Supabase *dans* `lib/data/`. Le domaine reste Zod + `z.infer`.
+- **~~État serveur mutable → `globalThis`~~** — **résolu par la persistance
+  Supabase** : plus aucun état mutable en mémoire. (L'entrée du Journal reste :
+  elle explique la forme historique du code.)
 - Ne pas rediscuter la **stack verrouillée** ni réécrire l'historique git déjà
   poussé.
 
@@ -233,23 +279,27 @@ natif de Node (scripts dans le scratchpad de session).
 **Démarrage :**
 
 1. `git status` (doit être propre) ; `pnpm install` si besoin.
-2. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu (ou Chrome headless — cf.
+2. **Renseigner `SUPABASE_SERVICE_ROLE_KEY` dans `.env.local`** (dashboard →
+   Project Settings → API). Sans elle, l'app lève au rendu. `pnpm seed` si la
+   base est vide.
+3. `pnpm dev`, puis `Cmd+Alt+P` pour l'aperçu (ou Chrome headless — cf.
    « Vérification visuelle »).
-3. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
+4. `pnpm typecheck && pnpm lint && pnpm verify` pour confirmer le point de départ.
 
-**Prochaine étape logique = Supabase + auth** (prérequis de toute la dette).
+**Prochaine étape logique = authentification** (Supabase est câblé). La RLS est
+déjà posée et prouvée ; il reste à brancher la session.
 Prompt d'amorçage suggéré :
 
-> « Câble Supabase + l'authentification. Dérive le schéma SQL des schémas Zod
-> de `lib/schemas/` en respectant le SCOPE FINAL (cf. handoff) : `publications`,
-> `network_connections`, `conversation_messages`, `collaborative_accounts`
-> portent `workspace_id` ; `knowledge_base` est 1 par cabinet ; les
-> notifications sont par membre. Ajoute la RLS en cascade `workspace_id →
-> cabinet → membre`. Remplace ensuite le corps des fonctions de `lib/data/`
-> sans toucher à leurs signatures ni au scoping implicite (`getActiveWorkspaceId`),
-> et remplace les placeholders de `lib/supabase/`. Vérifie que les 12 routes
-> répondent, que la bascule d'espace reste correcte et que la persistance
-> survit à un redémarrage. `typecheck`/`lint`/`verify` verts avant de conclure. »
+> « Câble l'authentification Supabase. Ajoute la connexion (email/OTP ou
+> mot de passe), la session et la garde de route sur `(app)`. Lie
+> `members.auth_user_id` aux `auth.users`, puis remplace la lecture de
+> `NOESIS_CURRENT_MEMBER_ID` dans `getCurrentMember()` par la session, et retire
+> le `service_role` du chemin de lecture pour que la RLS (déjà écrite et testée)
+> devienne la défense active — **sans changer une ligne de SQL RLS**. Ajoute un
+> `browser client` réel dans `lib/supabase/client.ts` pour le temps réel
+> (Échanges en priorité). Vérifie que les 12 routes répondent, l'isolement
+> inter-cabinets, et que la bascule d'espace reste correcte.
+> `typecheck`/`lint`/`verify` verts avant de conclure. »
 
 ## Commandes
 
@@ -429,6 +479,19 @@ handoff en haut.)*
 | 2026-07-23 | **Scope par espace** : publications (→ calendrier), réseaux connectés (`settings.connections`), fil Échanges (`conversation`), et **comptes collaboratifs** (`collaboration`) — les partenaires sont couplés aux réseaux IG/FB de l'espace, donc scopés comme eux. **Partagé au niveau compte** : Base de Connaissance + complétude, équipe/rôles, notifications (personnelles). Le scoping est IMPLICITE — les fonctions `lib/data/` résolvent l'espace actif via `getActiveWorkspaceId()` et filtrent ; les signatures publiques ne changent pas. Le détail d'une publication charge les partenaires de l'espace DE LA PUBLICATION (`listCollaborativeAccountsForWorkspace(publication.workspaceId)`), robuste aux liens profonds. `getPublicationById` reste NON scopé (id unique) — la RLS Supabase garantira l'isolement inter-cabinets. |
 | 2026-07-23 | **Cible Supabase** : l'espace est une **sous-table du compte** ; RLS en cascade `data.workspace_id → workspaces.cabinet_id → membre`. Tous les membres d'un compte voient tous ses espaces (pas de table `workspace_members` au MVP). |
 | 2026-07-22 | **La vérification visuelle est obligatoire avant de clore une phase.** `typecheck`/`lint`/`build` sont passés au vert sur trois défauts purement visuels (deux bleus indiscernables, une pastille incohérente, 16 horaires identiques). Capture : Chrome en headless (`--headless --screenshot`), aucune dépendance à installer. |
+| 2026-07-24 | **Back-end Supabase — schéma dérivé de Zod, `public` = projection exacte du contrat front.** Une table par entité Zod ; `ops` (back-office) n'ira jamais dans `public`. Migrations via MCP, mirrorées dans `supabase/migrations/`. |
+| 2026-07-24 | **PK en `text`, pas `uuid`.** Zod dit `z.string().min(1)`, pas `z.uuid()` ; garder les IDs fixtures (`pub-01`…) rend le seed 1:1 et les URLs stables. `DEFAULT gen_random_uuid()::text` pour les insertions externes. `auth_user_id uuid` séparé, nullable, sans FK tant que l'auth n'est pas câblée. |
+| 2026-07-24 | **`networks[]` et `collaborator_ids[]` en COLONNES TABLEAU** (pas de tables de jointure). L'invariant collaboratif redevient un `CHECK` même-ligne, le filtre par intersection un `&&` natif (index GIN), et la mise à jour de diffusion une écriture d'UNE ligne (atomique, sans RPC). Intégrité référentielle des collaborateurs par trigger léger (FK déclaratif impossible sur une colonne tableau). Fidèle au contrat Zod (ordre préservé). |
+| 2026-07-24 | **Invariants encodés EN BASE, pas seulement en Zod** — union discriminée par `format` (CHECK), `networks ≥ 1`, invariant collaboratif, cohérence `profession`. Motif : des automatisations externes (n8n) écriront en direct, sans passer par Zod ; la base doit rejeter une ligne mal formée. Chaque lecture `lib/data/` repasse néanmoins par `.parse()` (la base est une entrée non fiable). |
+| 2026-07-24 | **`author_kind` : un seul enum Postgres pour commentaires ET messages** (`client`\|`equipe`, membres identiques). Une paire d'enums identiques serait du bruit ; le mapping vers les deux enums Zod est trivial. |
+| 2026-07-24 | **`profession` en colonne typée + dans le jsonb `compliance`**, tenues cohérentes par `CHECK ((compliance->>'profession') = profession)`. Satisfait « discriminant structurel en colonne » sans casser l'union discriminée Zod (qui exige `profession` dans `compliance`). BC = 1 ligne jsonb par cabinet (lue/écrite en bloc par module, jamais requêtée champ par champ). |
+| 2026-07-24 | **`active_workspace_id` sur `members`, pas sur `cabinets`.** Le `currentWorkspaceId` de Zod est en réalité une préférence PAR MEMBRE : deux membres d'un cabinet consultent des espaces différents sans collision. Seul écart assumé au schéma Zod ; aucune signature `lib/data/` ne change. |
+| 2026-07-24 | **RLS anti-récursion : helpers `SECURITY DEFINER` en schéma `private`** (non exposé PostgREST). Owner BYPASSRLS ⇒ court-circuitent la RLS des tables interrogées ; une policy de `members` qui lit `members` ne boucle pas. Prouvé par test d'isolement inter-cabinets (JWT simulé, transaction annulée). |
+| 2026-07-24 | **Le portail tourne en `service_role` côté serveur** tant que l'auth n'est pas câblée : il contourne la RLS, qui est posée + prouvée mais pas encore la défense active. Identité du membre courant = couture unique `NOESIS_CURRENT_MEMBER_ID` (env, lue dans `getCurrentMember()`), destinée à être remplacée par la session sans changer les signatures. `lib/supabase/server.ts` porte `import "server-only"`. |
+| 2026-07-24 | **RPC transactionnel `decide_publication`** : « Demander une révision » change le statut ET insère le commentaire du motif — seul cas d'écriture multi-tables (en deux appels supabase-js = deux transactions, risque d'un statut sans motif). Tout le reste est mono-ligne, donc atomique nativement (conséquence des colonnes tableau). |
+| 2026-07-24 | **Décision + commentaire câblés (fork validé).** `DecisionPanel` et `CommentComposer` n'écrivaient rien (toast) ; ils appellent désormais des Server Actions (`decidePublicationAction`, `addCommentAction`). Seuls composants modifiés du chantier — exigé par le test-preuve « une validation survit au redémarrage » et la dette « persistance des décisions ». |
+| 2026-07-24 | **Layout `(app)` en `force-dynamic`.** Depuis Supabase, chaque page dépend de données par requête ; les prérendre les figerait. Corollaire : `next build` n'appelle plus la base au build (les routes `(app)` ne sont plus prérendues), donc le build n'exige pas la clé service_role — seul le rendu la requiert. |
+| 2026-07-24 | **Seed idempotent tooling** : `scripts/seed.ts` importe `lib/mock/` — **seule exception** au « pas d'import de lib/mock hors lib/data ». Les fixtures sont déjà en UTC ISO (`parisWallClockToUtc`) → insérées telles quelles, aucun offset en dur. Jours relatifs figés à l'exécution ; relancer rafraîchit la démo, un redémarrage ne re-seed pas (d'où la survie d'un statut validé). Mode `SEED_EMIT_SQL=1` pour appliquer sans accès réseau au shell. |
 
 ### Questions ouvertes
 
@@ -438,9 +501,10 @@ handoff en haut.)*
    et comptes réels, hors périmètre).
 2. ~~**Refus = commentaire obligatoire**~~ — **tranché et implémenté** (Phase 3) :
    le bouton d'envoi de `DecisionPanel` reste désactivé tant que le motif est vide.
-3. **Validation réversible** — une publication `programmee` peut être retirée tant
-   que `scheduledAt` est dans le futur. À confirmer selon les contraintes Metricool.
-   Rien n'est encore câblé : les décisions notifient sans persister.
+3. **Validation réversible** — les décisions sont désormais **persistées** (RPC
+   `decide_publication` : a-valider → programmee / en-revision). Reste ouvert :
+   *défaire* une publication `programmee` tant que `scheduledAt` est dans le futur
+   (retour à `a-valider`). À confirmer selon les contraintes Metricool ; non câblé.
 4. ~~**Fuseau**~~ — **tranché et implémenté** (Phase 3) : tout en `Europe/Paris` via
    `lib/datetime.ts`, stockage ISO 8601 UTC, formatage à l'affichage uniquement.
    Pas de sélecteur de fuseau.
@@ -449,3 +513,7 @@ handoff en haut.)*
    identique entre calendrier et flux ; un composant partagé qui masquerait des
    contrôles selon la page cesserait d'être partagé, et l'utilisateur perdrait
    ses repères en passant d'une vue à l'autre.
+6. **Renommage du service en « Kleos »** — à planifier **après** l'auth, en une
+   passe dédiée (nom du projet Supabase, `package.json`, metadata, copy,
+   documentation). Ne rien renommer entre-temps : mêler un rename global à un
+   diff fonctionnel rendrait les deux illisibles.
